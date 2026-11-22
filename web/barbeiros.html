@@ -238,12 +238,23 @@
           <span>Complementar<small>Só aparece para o cliente depois que ele escolhe outro serviço, e não pode ser marcado sozinho. Ex.: pezinho, sobrancelha.</small></span>
           <input name="complementar" type="checkbox" role="switch">
         </label>
+        <div id="programarServico" class="programar" hidden>
+          <label class="alternador alternador--texto">
+            <span>Programar edição<small>O preço e a duração novos valem a partir do dia escolhido: no agendamento, no painel e nas datas dos clientes fixos. Nome, símbolo e complementar mudam na hora.</small></span>
+            <input name="programar" type="checkbox" role="switch" aria-controls="campoAPartirDe">
+          </label>
+          <label id="campoAPartirDe" class="campo" hidden>
+            <span class="campo__rotulo">Valer a partir de</span>
+            <input name="aPartirDe" type="date" class="entrada numeros">
+          </label>
+        </div>
+        <div class="impacto" role="alert" hidden></div>
         <p class="campo__erro" role="alert"></p>
         <button id="salvarServico" class="botao botao--enfase botao--largo" type="submit">Adicionar serviço</button>
       </form>
 
       <ul id="listaServicos" class="registros registros--cartoes"></ul>
-      <p class="nota">Mudar o preço ou a duração vale para os próximos agendamentos. Quem já marcou continua com o valor e o tempo combinados.</p>
+      <p class="nota">Mudar o preço ou a duração vale para os próximos agendamentos e para as próximas datas dos clientes fixos (com repetição). Quem marcou um horário avulso continua com o valor e o tempo combinados. Para a mudança começar num dia, edite o serviço e use "Programar edição".</p>
     </section>
 
     <!-- Produtos -->

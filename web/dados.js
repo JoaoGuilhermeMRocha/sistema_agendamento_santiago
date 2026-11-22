@@ -127,7 +127,10 @@ export const atualizarProfissional = (id, dados) => pedir("PUT", `painel/profiss
 const camposDoServico = ({ nome, preco, duracao, icone, complementar }) =>
   ({ nome, preco, duracao: Number(duracao), icone, complementar: Boolean(complementar) });
 export const criarServico = dados => pedir("POST", "painel/servicos", camposDoServico(dados));
-export const atualizarServico = (id, dados) => pedir("PUT", `painel/servicos/${id}`, camposDoServico(dados));
+// aPartirDe programa o preço e a duração novos para esse dia. Com simular, só devolve os conflitos.
+export const atualizarServico = (id, dados, { simular = false } = {}) =>
+  pedir("PUT", `painel/servicos/${id}`, { ...camposDoServico(dados), aPartirDe: dados.aPartirDe || null, simular });
+export const cancelarProgramada = id => pedir("DELETE", `painel/servicos/${id}/programada`);
 export const removerServico = id => pedir("DELETE", `painel/servicos/${id}`);
 
 // foto: undefined mantém a atual (o JSON nem leva o campo), null remove, data URL troca.

@@ -221,3 +221,27 @@ class Excecao(models.Model):
 
     def __str__(self):
         return f"{self.data:%d/%m/%Y}"
+
+
+class EdicaoProgramada(models.Model):
+    """Preço e duração novos de um serviço, valendo a partir de um dia. Uma por serviço.
+
+    No dia, vira o preço e a duração do próprio serviço. As séries recorrentes já marcadas são
+    divididas quando a edição é programada: as datas a partir do dia já ficam com os valores novos.
+    """
+    servico = models.OneToOneField(Servico, on_delete=models.CASCADE, related_name="programada", verbose_name="serviço")
+    a_partir_de = models.DateField("a partir de")
+    preco = models.DecimalField("preço", max_digits=8, decimal_places=2)
+    duracao = models.PositiveSmallIntegerField("duração")
+    criada_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "edição programada"
+        verbose_name_plural = "edições programadas"
+        constraints = [
+            models.CheckConstraint(condition=Q(preco__gte=0), name="programada_preco_positivo"),
+            models.CheckConstraint(condition=Q(duracao__gte=5, duracao__lte=240), name="programada_duracao_valida"),
+        ]
+
+    def __str__(self):
+        return f"{self.servico} · a partir de {self.a_partir_de:%d/%m/%Y}"

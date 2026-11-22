@@ -26,7 +26,7 @@ let estado = await carregarVitrine();
 // Cada busca de horários ganha um número; resposta de uma busca antiga é ignorada.
 let buscaDeHorarios = 0;
 
-const soma = () => somarServicos(estado, escolha.servicos);
+const soma = () => somarServicos(estado, escolha.servicos, escolha.data);
 const pronto = () => escolha.servicos.length && escolha.data && escolha.horario;
 
 /* Etapa 1: serviços */
@@ -39,7 +39,10 @@ const botaoDeServico = servico => el("button", {
 },
 el("span", { class: "servico__marca" }, icone("check")),
 el("span", { class: "servico__nome" }, servico.nome),
-el("span", { class: "servico__info numeros" }, `${servico.duracao} min`),
+el("span", { class: "servico__info numeros" }, `${servico.duracao} min`,
+  servico.programada ? el("span", { class: "servico__programada" },
+    `A partir de ${formatarData(servico.programada.aPartirDe, { day: "2-digit", month: "2-digit" })}: ` +
+    `${formatarMoeda(servico.programada.preco)} · ${servico.programada.duracao} min`) : ""),
 el("strong", { class: "servico__preco numeros" }, formatarMoeda(servico.preco)));
 
 // Sem serviço comum escolhido, os complementares (pezinho, sobrancelha...) saem da escolha.
@@ -472,7 +475,8 @@ for (const campo of [campos.nome, campos.telefone]) {
 }
 
 function mostrarConfirmacao(agendamento) {
-  const { nomes, duracao } = somarServicos(estado, agendamento.servicos);
+  const { nomes } = somarServicos(estado, agendamento.servicos);
+  const { duracao } = agendamento;
   const pessoa = profissionalPorId(agendamento.profissionalId);
   const profissional = pessoa.nome;
   const quando = formatarData(agendamento.data, { weekday: "long", day: "numeric", month: "long" });

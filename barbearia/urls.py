@@ -27,6 +27,7 @@ urlpatterns = [
     path("painel/profissionais/<slug:id>", api.profissional),
     path("painel/servicos", api.servicos),
     path("painel/servicos/<int:id>", api.servico),
+    path("painel/servicos/<int:id>/programada", api.programada),
     path("painel/produtos", api.produtos),
     path("painel/produtos/<int:id>", api.produto),
     path("painel/exemplo", api.exemplo),
