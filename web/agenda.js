@@ -193,15 +193,18 @@ function intervaloLivre(item, inicio, fim) {
   return Boolean(item.horaInicio) && !sobrepoe(inicio, fim, minutos(item.horaInicio), minutos(item.horaFim));
 }
 
+// A pausa só fecha o site: pelo painel, os barbeiros marcam nela (o servidor decide, em na_pausa).
+export const naPausa = (expediente, inicio, fim) => Boolean(expediente?.pausaInicio) &&
+  sobrepoe(inicio, fim, minutos(expediente.pausaInicio), minutos(expediente.pausaFim));
+
 // Por que o profissional não atende nesse intervalo, sem contar outros clientes. null = pode atender.
+// A pausa não entra: no painel ela é horário livre.
 export function motivoIndisponivel(estado, profissionalId, data, inicio, duracao) {
   const expediente = expedienteDoDia(estado, profissionalId, data);
   if (!expediente) return "Dia de folga do profissional";
 
   const fim = inicio + duracao;
   if (inicio < minutos(expediente.inicio) || fim > minutos(expediente.fim)) return "Fora do expediente";
-  if (expediente.pausaInicio &&
-      sobrepoe(inicio, fim, minutos(expediente.pausaInicio), minutos(expediente.pausaFim))) return "Na pausa do profissional";
 
   const bloqueio = estado.bloqueios.find(item => item.data === data && !intervaloLivre(item, inicio, fim));
   if (bloqueio) return `Bloqueio: ${bloqueio.motivo}`;

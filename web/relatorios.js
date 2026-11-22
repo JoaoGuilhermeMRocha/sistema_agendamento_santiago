@@ -4,7 +4,7 @@
 import { config } from "./config.js";
 import {
   atendimentosDoDia, daChave, expedienteDoDia, formatarData, formatarMoeda, hoje, horaTexto, inicioDaSemana,
-  minutos, motivoIndisponivel, paraChave, profissionalPorId, servicoPorId, somarDias
+  minutos, motivoIndisponivel, naPausa, paraChave, profissionalPorId, servicoPorId, somarDias
 } from "./agenda.js";
 import { $, capitalizar, el, formatarTelefone, icone } from "./ui.js";
 import { desenharGrafico } from "./graficos.js";
@@ -169,8 +169,9 @@ function minutosDisponiveis(estado, de, ate, filtros) {
     for (const id of ids) {
       const expediente = expedienteDoDia(estado, id, data);
       if (!expediente) continue;
+      // A pausa não conta como tempo disponível, mesmo que o painel possa marcar nela.
       for (let inicio = minutos(expediente.inicio); inicio < minutos(expediente.fim); inicio += passo) {
-        if (!motivoIndisponivel(estado, id, data, inicio, passo)) total += passo;
+        if (!motivoIndisponivel(estado, id, data, inicio, passo) && !naPausa(expediente, inicio, inicio + passo)) total += passo;
       }
     }
   }

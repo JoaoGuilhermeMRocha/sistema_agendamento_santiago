@@ -183,9 +183,9 @@ def criar_agendamento(*, nome, telefone, servicos, profissional_id, data, inicio
     with transaction.atomic():
         _travar_profissionais([profissional_id] if profissional_id else ativos)
         estado = agenda.carregar_estado()
-        # Pelo site, quem trabalha com horário sequencial só aceita o primeiro horário livre do dia.
+        # Pelo site, a pausa fica fechada e, no horário sequencial, só vale o primeiro horário livre.
         escolhido = agenda.escolher_profissional(
-            estado, profissional_id or None, datas, agenda.minutos(inicio), duracao, fila=not painel)
+            estado, profissional_id or None, datas, agenda.minutos(inicio), duracao, pelo_site=not painel)
         if not escolhido:
             raise Recusado("Esse horário não está mais livre. Escolha outro.")
         if preco is not None and ve_valor and not ve_valor(escolhido):

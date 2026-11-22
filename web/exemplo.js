@@ -5,7 +5,7 @@
 // para cada barbeiro). É sempre igual: gerar de novo dá o mesmo resultado.
 import { config } from "./config.js";
 import {
-  daChave, datasDaSerie, expedienteDoDia, hoje, horaTexto, inicioDaSemana, minutos, motivoIndisponivel, servicosAtivos,
+  daChave, datasDaSerie, expedienteDoDia, hoje, horaTexto, inicioDaSemana, minutos, motivoIndisponivel, naPausa, servicosAtivos,
   somarDias, somarServicos
 } from "./agenda.js";
 
@@ -65,6 +65,7 @@ export function gerarExemplo(estado) {
   const ocupado = new Map();
   const chave = (data, id) => `${data}|${id}`;
   const livre = (data, id, inicio, duracao) => !motivoIndisponivel(estado, id, data, inicio, duracao) &&
+    !naPausa(expedienteDoDia(estado, id, data), inicio, inicio + duracao) &&
     !(ocupado.get(chave(data, id)) ?? []).some(([de, ate]) => inicio < ate && de < inicio + duracao);
   const ocupar = (data, id, inicio, duracao) => {
     const lista = ocupado.get(chave(data, id)) ?? [];
