@@ -1,7 +1,7 @@
 from django.contrib import admin, messages
 
 from .dados import TELEFONE_REMOVIDO, anonimizar_cliente, chave_do_cliente
-from .models import Agendamento, Ausencia, Bloqueio, Excecao, Expediente, Produto, Profissional, Servico
+from .models import Agendamento, Ausencia, Bloqueio, EdicaoProgramada, Excecao, Expediente, Produto, Profissional, Servico
 
 admin.site.site_header = "AR Systems"
 admin.site.site_title = "AR Systems"
@@ -25,6 +25,21 @@ class ProfissionalAdmin(admin.ModelAdmin):
 class ServicoAdmin(admin.ModelAdmin):
     list_display = ["nome", "preco", "duracao", "icone", "complementar", "removido"]
     list_filter = ["removido"]
+
+
+@admin.register(EdicaoProgramada)
+class EdicaoProgramadaAdmin(admin.ModelAdmin):
+    """Só para consulta: programar e cancelar é pelo painel, que também acerta as séries recorrentes."""
+    list_display = ["servico", "a_partir_de", "preco", "duracao", "criada_em"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Produto)

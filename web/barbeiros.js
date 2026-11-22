@@ -7,7 +7,7 @@ import {
   servicosAtivos, somarDias, somarServicos, temServicoComum
 } from "./agenda.js";
 import {
-  ICONES_DE_SERVICO, aoMudar, apagarDadosDeTeste, cancelarData, carregar, carregarExemplo, criarAgendamento, criarAusencia,
+  ICONES_DE_SERVICO, aoMudar, apagarDadosDeTeste, cancelarData, cancelarProgramada, carregar, carregarExemplo, criarAgendamento, criarAusencia,
   criarBloqueio, atualizarProduto, atualizarProfissional, atualizarServico, criarProduto, criarServico, encerrarRepeticao, entrar, removerAusencia,
   ajustarAtendimento, reagendar, removerBloqueio, removerProduto, removerServico, sair, salvarExpediente, salvarTelefone,
   tornarRecorrente
@@ -1000,7 +1000,7 @@ function painelAjuste(agendamento, data) {
     class: "entrada numeros", inputmode: "decimal", placeholder: "0,00", autocomplete: "off",
     value: textoDoPreco(agendamento.preco), "aria-label": "Valor total"
   }) : null;
-  const soma = somarServicos(estado, agendamento.servicos);
+  const soma = somarServicos(estado, agendamento.servicos, data);
   const previa = el("p", { class: "recorrencia__previa numeros" });
   const erro = el("p", { class: "campo__erro", role: "alert" });
   const escopo = () => area.querySelector('input[name="ajEscopo"]:checked')?.value || "dia";
@@ -1170,8 +1170,8 @@ function proximoDiaAberto(data) {
 // Tempo e valor seguem a soma dos serviços até o barbeiro mexer neles.
 const ajusteNovo = { duracao: false, preco: false };
 
-function tempoEValorNovo(servicos, profissionalId) {
-  const soma = somarServicos(estado, servicos);
+function tempoEValorNovo(servicos, profissionalId, data) {
+  const soma = somarServicos(estado, servicos, data);
   const campoDuracao = $("#novoDuracao");
   const campoPreco = $("#novoPreco");
   const mostraValor = podeMudarValor(profissionalId);
@@ -1214,7 +1214,7 @@ function lerFormNovo() {
 function atualizarHorariosNovo() {
   travarComplementaresNovo();
   const { servicos, profissionalId, data, repeticao } = lerFormNovo();
-  const { duracao, preco } = tempoEValorNovo(servicos, profissionalId);
+  const { duracao, preco } = tempoEValorNovo(servicos, profissionalId, data);
   const repete = repeticao.frequencia !== "nenhuma";
 
   $("#novoQuantidade").hidden = !repete;
@@ -1306,7 +1306,8 @@ function limparImpacto(form) {
 
 // Pede ao servidor para simular a mudança (nada é gravado) e, se ela deixar alguém marcado fora do
 // horário de atendimento, mostra a lista e pede um segundo envio para confirmar. true = pode salvar.
-async function podeSalvar(form, simular) {
+async function podeSalvar(form, simular,
+  depois = "Se salvar, esses horários continuam na agenda com um alerta, para você avisar o cliente e remarcar ou cancelar.") {
   if (form.dataset.confirmado) return true;
   const previa = await simular();
   // Se a simulação falhar, o envio de verdade mostra o erro.
@@ -1331,7 +1332,7 @@ async function podeSalvar(form, simular) {
       `${formatarData(data, { weekday: "short", day: "2-digit", month: "2-digit" })} às ${inicio}` +
       (datas > 1 ? ` e mais ${datas - 1} ${datas === 2 ? "data" : "datas"}` : "")))),
     grupos.length > 5 ? el("p", {}, `e mais ${grupos.length - 5} clientes.`) : "",
-    el("p", {}, "Se salvar, esses horários continuam na agenda com um alerta, para você avisar o cliente e remarcar ou cancelar."),
+    el("p", {}, depois),
     el("button", { type: "button", class: "botao botao--contorno botao--pequeno", onclick: () => limparImpacto(form) }, "Revisar"));
   caixa.hidden = false;
   form.dataset.confirmado = "true";
@@ -1341,7 +1342,7 @@ async function podeSalvar(form, simular) {
   return false;
 }
 
-for (const form of document.querySelectorAll("#formExpediente, #formAusencia, #formBloqueio")) {
+for (const form of document.querySelectorAll("#formExpediente, #formAusencia, #formBloqueio, #formServico")) {
   form.addEventListener("input", () => limparImpacto(form));
   form.addEventListener("change", () => limparImpacto(form));
 }
@@ -1490,9 +1491,27 @@ function desenharIconesDeServico() {
     el("label", { class: "chip" }, el("input", { type: "radio", name: "icone", value: nome, checked: indice === 0 }), iconeDeServico(nome), rotulo)));
 }
 
+// "Programar edição": só na edição de um serviço que já existe. O dia começa amanhã.
+function mostrarProgramar(editando) {
+  $("#programarServico").hidden = !editando;
+  formServico.elements.programar.checked = false;
+  formServico.elements.aPartirDe.min = somarDias(hoje(), 1);
+  formServico.elements.aPartirDe.value = "";
+  $("#campoAPartirDe").hidden = true;
+}
+
+formServico.elements.programar.addEventListener("change", () => {
+  const programar = formServico.elements.programar.checked;
+  $("#campoAPartirDe").hidden = !programar;
+  $("#salvarServico").textContent = programar ? "Programar edição" : "Salvar alterações";
+  if (programar) formServico.elements.aPartirDe.focus();
+});
+
 function sairDaEdicaoServico() {
   servicoEditado = null;
   formServico.reset();
+  limparImpacto(formServico);
+  mostrarProgramar(false);
   formServico.querySelector(".campo__erro").textContent = "";
   preencherDuracoes();
   $("#servicoTitulo").textContent = "Novo serviço";
@@ -1510,6 +1529,8 @@ function editarServico(servico) {
   formServico.querySelector(`input[name="icone"][value="${servico.icone}"]`).checked = true;
   formServico.elements.complementar.checked = Boolean(servico.complementar);
   $("#servicoTitulo").textContent = "Editar serviço";
+  limparImpacto(formServico);
+  mostrarProgramar(true);
   $("#salvarServico").textContent = "Salvar alterações";
   $("#cancelarEdicaoServico").hidden = false;
   desenharServicos();
@@ -1527,12 +1548,22 @@ formServico.addEventListener("submit", evento => {
     preco: String(valores.get("preco")).replace(/\./g, "").replace(",", "."),
     duracao: valores.get("duracao"),
     icone: valores.get("icone"),
-    complementar: valores.has("complementar")
+    complementar: valores.has("complementar"),
+    aPartirDe: servicoEditado && valores.has("programar") ? valores.get("aPartirDe") : null
   };
+  const erro = formServico.querySelector(".campo__erro");
+  if (servicoEditado && valores.has("programar") && !dados.aPartirDe) {
+    erro.textContent = "Escolha o dia em que os valores novos começam.";
+    formServico.elements.aPartirDe.focus();
+    return;
+  }
   enviando(formServico, async () => {
+    if (servicoEditado && !(await podeSalvar(formServico, () => atualizarServico(servicoEditado, dados, { simular: true }),
+      "Se salvar, esses horários continuam na agenda com o tempo novo, para você avisar o cliente e remarcar se precisar."))) return;
     const pedido = servicoEditado ? atualizarServico(servicoEditado, dados) : criarServico(dados);
-    const mensagem = servicoEditado ? "Serviço atualizado." : "Serviço adicionado.";
-    if (!(await resultado(pedido, mensagem, formServico.querySelector(".campo__erro")))) return;
+    const mensagem = !servicoEditado ? "Serviço adicionado."
+      : dados.aPartirDe ? `Edição programada para ${formatarData(dados.aPartirDe)}.` : "Serviço atualizado.";
+    if (!(await resultado(pedido, mensagem, erro))) return;
     sairDaEdicaoServico();
     desenharServicosNovo();
     atualizarHorariosNovo();
@@ -1540,9 +1571,24 @@ formServico.addEventListener("submit", evento => {
   });
 });
 
+// Desistir da edição programada: as datas dos clientes fixos voltam aos valores de antes.
+function programadaBotao(servico) {
+  const botao = el("button", { type: "button", class: "botao botao--contorno botao--pequeno", "aria-label": `Cancelar a edição programada de ${servico.nome}` },
+    "Cancelar programação");
+  confirmarNoBotao(botao, "Confirmar", async () => {
+    if (!(await resultado(cancelarProgramada(servico.id), "Programação cancelada."))) return;
+    desenharServicos();
+    desenharServicosNovo();
+    atualizarHorariosNovo();
+    desenharAgenda();
+  });
+  return botao;
+}
+
 function desenharServicos() {
   $("#listaServicos").replaceChildren(...servicosAtivos(estado).map(servico => {
     const detalhe = `${servico.duracao} min · ${formatarMoeda(servico.preco)}${servico.complementar ? " · complementar" : ""}`;
+    const { programada } = servico;
     const item = registro(servico.nome, detalhe, async () => {
       if (!(await resultado(removerServico(servico.id), "Serviço removido."))) return;
       if (servicoEditado === servico.id) sairDaEdicaoServico();
@@ -1559,6 +1605,10 @@ function desenharServicos() {
       "aria-label": `Editar ${servico.nome}`,
       onclick: () => editarServico(servico)
     }, "Editar"));
+    if (programada) item.append(el("div", { class: "registro__programada" },
+      el("span", { class: "numeros" },
+        `A partir de ${formatarData(programada.aPartirDe)}: ${programada.duracao} min · ${formatarMoeda(programada.preco)}`),
+      programadaBotao(servico)));
     return item;
   }));
 }

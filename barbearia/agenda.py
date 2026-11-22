@@ -284,6 +284,21 @@ def conflitos_futuros(estado):
     return conflitos
 
 
+def encavalados_futuros(estado):
+    """Atendimentos do mesmo profissional que se sobrepõem, de hoje até o horizonte (o que acontece
+    quando a duração de um serviço aumenta e o cliente seguinte já estava marcado)."""
+    encavalados = []
+    for dia in range(parametro("horizonte_recorrencia_dias") + 1):
+        data = estado.hoje + timedelta(days=dia)
+        do_dia = atendimentos_do_dia(estado, data)
+        for atendimento in do_dia:
+            if any(outro is not atendimento and outro.profissional == atendimento.profissional
+                   and sobrepoe(atendimento.inicio, atendimento.inicio + atendimento.duracao,
+                                outro.inicio, outro.inicio + outro.duracao) for outro in do_dia):
+                encavalados.append((atendimento, data, "Encavalado com outro cliente"))
+    return encavalados
+
+
 def profissional_livre(estado, profissional, data, inicio, duracao, ignorar_id=None):
     if motivo_indisponivel(estado, profissional, data, inicio, duracao):
         return False

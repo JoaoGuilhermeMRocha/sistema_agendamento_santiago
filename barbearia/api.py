@@ -124,9 +124,13 @@ def profissional_json(profissional):
 
 
 def servico_json(servico):
+    """programada: o preço e a duração que passam a valer num dia (null se não houver)."""
+    programada = dados.programada_do(servico)
     return {"id": str(servico.id), "nome": servico.nome, "preco": valor(servico.preco),
             "duracao": servico.duracao, "icone": servico.icone,
-            "complementar": servico.complementar, "removido": servico.removido}
+            "complementar": servico.complementar, "removido": servico.removido,
+            "programada": {"aPartirDe": programada.a_partir_de.isoformat(), "preco": valor(programada.preco),
+                           "duracao": programada.duracao} if programada else None}
 
 
 def produto_json(produto):
@@ -167,9 +171,10 @@ def expedientes_json():
 
 def _vitrine(request, corpo):
     """Tudo o que o /agendar e a /loja mostram."""
+    dados.aplicar_programadas_vencidas()
     return {
         "profissionais": [profissional_json(item) for item in Profissional.objects.filter(ativo=True)],
-        "servicos": [servico_json(item) for item in Servico.objects.filter(removido=False)],
+        "servicos": [servico_json(item) for item in Servico.objects.filter(removido=False).select_related("programada")],
         "produtos": [produto_json(item) for item in Produto.objects.all()],
     }
 
@@ -190,13 +195,15 @@ def _horarios(request, corpo):
     maximo = settings.AGENDA["dias_para_agendar"]
     pedidos = request.GET.get("dias", "")
     quantos = min(int(pedidos), maximo) if pedidos.isdigit() and int(pedidos) > 0 else maximo
-    comuns = Servico.objects.filter(removido=False, complementar=False).values_list("duracao", flat=True)
-    duracao = sum(servico.duracao for servico in escolhidos) or min(comuns, default=0)
+    comuns = list(Servico.objects.filter(removido=False, complementar=False).select_related("programada"))
 
     estado = agenda.carregar_estado()
     dias = []
     for indice in range(quantos):
         data = estado.hoje + timedelta(days=indice)
+        # A duração é a de cada dia: uma edição programada do serviço pode mudá-la a partir de uma data.
+        duracao = dados.somar_servicos(escolhidos, data)[1] or min(
+            (dados.valores_do_servico(servico, data)[1] for servico in comuns), default=0)
         expediente = agenda.expediente_do_dia(estado, profissional, data) if profissional else None
         dias.append({
             "sequencial": {"inicio": minutos_texto(expediente.fila_inicio), "fim": minutos_texto(expediente.fila_fim)}
@@ -334,6 +341,7 @@ eu = api(GET=_eu)
 
 def _estado(request, corpo):
     """O estado inteiro, no mesmo formato que o dados.js monta hoje no localStorage."""
+    dados.aplicar_programadas_vencidas()
     agendamentos = Agendamento.objects.prefetch_related("servicos", "excecoes")
     return {
         "hoje": timezone.localdate().isoformat(),
@@ -353,7 +361,7 @@ def _estado(request, corpo):
             for item in Bloqueio.objects.all()
         ],
         "expedientes": expedientes_json(),
-        "servicos": [servico_json(item) for item in Servico.objects.all()],
+        "servicos": [servico_json(item) for item in Servico.objects.select_related("programada")],
         "produtos": [produto_json(item) for item in Produto.objects.all()],
     }
 
@@ -439,7 +447,12 @@ def _criar_servico(request, corpo):
 
 
 def _atualizar_servico(request, corpo, id):
-    return {"servico": servico_json(dados.atualizar_servico(id, corpo))}
+    servico, conflitos = dados.atualizar_servico(id, corpo, simular=bool(corpo.get("simular")))
+    return {"servico": servico_json(servico), "conflitos": conflitos}
+
+
+def _cancelar_programada(request, corpo, id):
+    return {"conflitos": dados.cancelar_programada(id)}
 
 
 def _remover_servico(request, corpo, id):
@@ -484,6 +497,7 @@ bloqueio = api(DELETE=_remover_bloqueio)
 profissional = api(PUT=_atualizar_profissional)
 servicos = api(POST=_criar_servico)
 servico = api(PUT=_atualizar_servico, DELETE=_remover_servico)
+programada = api(DELETE=_cancelar_programada)
 produtos = api(POST=_criar_produto)
 produto = api(PUT=_atualizar_produto, DELETE=_remover_produto)
 exemplo = api(POST=_carregar_exemplo)

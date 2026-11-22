@@ -44,13 +44,21 @@ export const profissionalPorId = id => config.profissionais.find(pessoa => pesso
 // Complementar (pezinho, sobrancelha...) só vale junto com um serviço comum.
 export const temServicoComum = (estado, ids) => ids.some(id => servicoPorId(estado, id)?.complementar === false);
 
-export function somarServicos(estado, ids) {
+// Preço e duração do serviço num dia: a edição programada vale a partir da data dela (o servidor faz a mesma conta).
+export function valoresDoServico(servico, data) {
+  const programada = servico.programada;
+  return programada && data && data >= programada.aPartirDe ? programada : servico;
+}
+
+// Sem data, soma os valores de hoje.
+export function somarServicos(estado, ids, data = null) {
   const lista = ids.map(id => servicoPorId(estado, id)).filter(Boolean);
+  const valores = lista.map(servico => valoresDoServico(servico, data));
   return {
     lista,
     nomes: lista.map(servico => servico.nome).join(" + "),
-    duracao: lista.reduce((total, servico) => total + servico.duracao, 0),
-    preco: lista.reduce((total, servico) => total + servico.preco, 0)
+    duracao: valores.reduce((total, item) => total + item.duracao, 0),
+    preco: valores.reduce((total, item) => total + item.preco, 0)
   };
 }
 

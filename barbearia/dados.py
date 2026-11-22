@@ -19,7 +19,8 @@ from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 
 from . import agenda
-from .models import ICONES_DE_SERVICO, Agendamento, Ausencia, Bloqueio, Excecao, Expediente, Produto, Profissional, Servico
+from .models import (ICONES_DE_SERVICO, Agendamento, Ausencia, Bloqueio, EdicaoProgramada, Excecao, Expediente, Produto,
+                     Profissional, Servico)
 
 FREQUENCIAS = {"nenhuma", "semanal", "quinzenal", "trissemanal", "mensal"}
 PRECO_MAXIMO = Decimal("99999.99")  # cabe no DecimalField(max_digits=8)
@@ -174,8 +175,9 @@ def criar_agendamento(*, nome, telefone, servicos, profissional_id, data, inicio
         raise Recusado("Esse dia ainda não está aberto para agendamento.")
     datas = agenda.datas_da_serie(data, frequencia, vezes)
     # Pelo site vale sempre a soma dos serviços.
+    soma_preco, soma_duracao = somar_servicos(escolhidos, data)
     duracao = ler_duracao(duracao, "Escolha a duração do atendimento.") if painel and duracao is not None \
-        else sum(servico.duracao for servico in escolhidos)
+        else soma_duracao
     preco = ler_preco_do_atendimento(preco) if painel and preco is not None else None
 
     with transaction.atomic():
@@ -191,11 +193,12 @@ def criar_agendamento(*, nome, telefone, servicos, profissional_id, data, inicio
         puladas = agenda.datas_indisponiveis(estado, escolhido, datas[1:], agenda.minutos(inicio), duracao)
         agendamento = Agendamento.objects.create(
             cliente_nome=nome[:80], cliente_telefone=telefone, profissional_id=escolhido, data=data, inicio=inicio,
-            duracao=duracao, preco=sum(servico.preco for servico in escolhidos) if preco is None else preco,
+            duracao=duracao, preco=soma_preco if preco is None else preco,
             frequencia=frequencia, vezes=vezes, origem="painel" if painel else "cliente",
         )
         agendamento.servicos.set(escolhidos)
         _pular(agendamento, puladas)
+        seguir_programadas(agendamento, data)
     return agendamento, datas, puladas
 
 
@@ -233,7 +236,8 @@ def tornar_recorrente(id, repeticao):
         primeira = agenda.inicio_da_recorrencia(estado, _atendimento(original), frequencia)
         no_proprio = primeira == original.data
         datas = agenda.datas_da_serie(primeira, frequencia, vezes)
-        duracao = original.duracao if no_proprio else sum(servico.duracao for servico in servicos)
+        soma_preco, soma_duracao = somar_servicos(servicos, primeira)
+        duracao = original.duracao if no_proprio else soma_duracao
         inicio = agenda.minutos(original.inicio)
         # As datas em que ele não pode atender são puladas; só recusa se não sobrar nenhuma.
         puladas = agenda.datas_indisponiveis(
@@ -245,15 +249,17 @@ def tornar_recorrente(id, repeticao):
             original.frequencia, original.vezes = frequencia, vezes
             original.save(update_fields=["frequencia", "vezes"])
             _pular(original, puladas)
+            seguir_programadas(original, original.data)
             return original, datas, puladas
         serie = Agendamento.objects.create(
             cliente_nome=original.cliente_nome, cliente_telefone=original.cliente_telefone,
             profissional_id=original.profissional_id, data=primeira, inicio=original.inicio,
-            duracao=duracao, preco=sum(servico.preco for servico in servicos),
+            duracao=duracao, preco=soma_preco,
             frequencia=frequencia, vezes=vezes, origem="painel",
         )
         serie.servicos.set(servicos)
         _pular(serie, puladas)
+        seguir_programadas(serie, primeira)
     return serie, datas, puladas
 
 
@@ -347,6 +353,8 @@ def reagendar(id, *, data, nova_data, inicio, profissional_id, escopo="dia"):
             estado, profissional.id, [item for item in datas[1:] if item not in excecoes], minuto, alvo.duracao,
             ignorar_id=alvo.id)
         _pular(alvo, puladas)
+        # O valor veio da data de onde a série saiu; no novo lugar, vale o de cada data.
+        seguir_programadas(alvo, data)
     return alvo, datas, puladas
 
 
@@ -424,14 +432,21 @@ def encerrar_repeticao(id, data):
 
 # Expediente, ausências e bloqueios
 
-def _com_simulacao(mudanca, simular):
+def _com_simulacao(mudanca, simular, encavalados=False):
     """Aplica a mudança e devolve os atendimentos que ela deixou em conflito (os que já
-    estavam em conflito antes não contam). Com simular, desfaz tudo no final."""
+    estavam em conflito antes não contam). Com simular, desfaz tudo no final. Com encavalados,
+    conta também os clientes que passaram a se sobrepor (a duração de um serviço aumentou)."""
+    def conflitos():
+        estado = agenda.carregar_estado()
+        return agenda.conflitos_futuros(estado) + (agenda.encavalados_futuros(estado) if encavalados else [])
+
+    # Pelo profissional, dia e hora, e não pelo id: mudar o valor de um serviço divide as séries em
+    # agendamentos novos, e o conflito que já existia não pode aparecer como novo.
     with transaction.atomic():
-        antes = {(item.id, data) for item, data, _ in agenda.conflitos_futuros(agenda.carregar_estado())}
+        antes = {(item.profissional, data, item.inicio) for item, data, _ in conflitos()}
         mudanca()
-        novos = [(item, data, motivo) for item, data, motivo in agenda.conflitos_futuros(agenda.carregar_estado())
-                 if (item.id, data) not in antes]
+        novos = list({(item.profissional, data, item.inicio): (item, data, motivo) for item, data, motivo in conflitos()
+                      if (item.profissional, data, item.inicio) not in antes}.values())
         clientes = Agendamento.objects.in_bulk({item.id for item, _, _ in novos})
         conflitos = [
             {"id": item.id, "cliente": clientes[item.id].cliente_nome, "profissionalId": item.profissional,
@@ -533,15 +548,223 @@ def criar_servico(dados):
     return Servico.objects.create(**_campos_do_servico(None, dados))
 
 
-def atualizar_servico(id, dados):
-    """Vale para os próximos agendamentos: os já marcados guardam o preço e a duração da época."""
+def programada_do(servico):
+    """A edição programada do serviço, ou None."""
+    try:
+        return servico.programada
+    except EdicaoProgramada.DoesNotExist:
+        return None
+
+
+def linha_do_tempo(servico):
+    """[(desde, preço, duração)] do serviço: os valores atuais e, se houver, os da edição programada.
+    Lê do banco (e não do cache do objeto), porque é usada para comparar antes e depois de uma mudança."""
+    linha = [(date.min, servico.preco, servico.duracao)]
+    programada = EdicaoProgramada.objects.filter(servico_id=servico.pk).first()
+    if programada:
+        linha.append((programada.a_partir_de, programada.preco, programada.duracao))
+    return linha
+
+
+def valores_na_linha(linha, data):
+    return next((preco, duracao) for desde, preco, duracao in reversed(linha) if desde <= data)
+
+
+def valores_do_servico(servico, data):
+    """Preço e duração que valem para o serviço nesse dia."""
+    programada = programada_do(servico)
+    if programada and data >= programada.a_partir_de:
+        return programada.preco, programada.duracao
+    return servico.preco, servico.duracao
+
+
+def somar_servicos(servicos, data):
+    """Preço e duração somados dos serviços, com os valores que valem nesse dia."""
+    valores = [valores_do_servico(servico, data) for servico in servicos]
+    return sum((preco for preco, _ in valores), Decimal("0.00")), sum(duracao for _, duracao in valores)
+
+
+def aplicar_programadas_vencidas():
+    """No dia da edição programada, ela vira o preço e a duração do serviço. As séries já foram
+    divididas quando ela foi programada, então aqui é só arrumação: as contas por data já usam a edição."""
+    hoje = timezone.localdate()
+    if not EdicaoProgramada.objects.filter(a_partir_de__lte=hoje).exists():
+        return
+    with transaction.atomic():
+        for programada in EdicaoProgramada.objects.select_for_update().select_related("servico").filter(a_partir_de__lte=hoje):
+            servico = programada.servico
+            servico.preco, servico.duracao = programada.preco, programada.duracao
+            servico.save(update_fields=["preco", "duracao"])
+            programada.delete()
+
+
+def _primeira_a_partir(agendamento, desde, estado):
+    """Primeira data em que a série acontece a partir de `desde` e que ainda não começou (ou None)."""
+    atendimento = _atendimento(agendamento)
+    frequencia = agendamento.frequencia
+    data = agenda.primeira_ocorrencia_desde(agendamento.data, frequencia, max(desde, agendamento.data))
+    indice = agenda.indice_da_ocorrencia(agendamento.data, frequencia, data)
+    inicio = agenda.minutos(agendamento.inicio)
+    for _ in range(600):  # exceções seguidas não passam disso; o limite só evita laço sem fim
+        if (agendamento.vezes is not None and indice >= agendamento.vezes) or (agendamento.ate and data >= agendamento.ate):
+            return None
+        if agenda.ocorre_em(atendimento, data) and (
+                data > estado.hoje or (data == estado.hoje and inicio > estado.minuto_atual)):
+            return data
+        indice += 1
+        data = agenda.data_da_ocorrencia(agendamento.data, frequencia, indice)
+    return None
+
+
+def _pedaco_a_partir(agendamento, desde, estado):
+    """Divide a série: devolve o agendamento com as datas a partir de `desde` (o próprio, se a série
+    toda está nesse trecho), ou None se não sobrar data. As anteriores ficam com os valores de antes."""
+    if agendamento.frequencia == "nenhuma":
+        return agendamento if agendamento.data >= desde else None
+    data = _primeira_a_partir(agendamento, desde, estado)
+    if data is None:
+        return None
+    if data == agendamento.data:
+        return agendamento
+    pedaco, _ = _mover_serie(agendamento, data, data, agendamento.inicio, agendamento.profissional_id)
+    return pedaco
+
+
+def _reprecificar_series(servico_id, antes, depois, ids=None):
+    """Leva às séries recorrentes que usam o serviço a diferença entre duas linhas do tempo de valores.
+
+    Cada trecho de datas em que o preço ou a duração mudou vira um agendamento próprio, com o valor
+    dele somado da diferença (assim o tempo e o valor ajustados pelo barbeiro continuam ajustados).
+    O que já aconteceu fica como está. Atendimentos avulsos não mudam: o cliente marcou com aquele valor.
+    ids limita a esses agendamentos. Devolve os ids de todos os pedaços (os originais e os novos)."""
+    estado = agenda.carregar_estado()
+    hoje = estado.hoje
+    pontos = sorted({hoje} | {desde for desde, _, _ in antes + depois if desde > hoje})
+    trechos = []
+    for indice, inicio in enumerate(pontos):
+        (preco_antes, duracao_antes), (preco_depois, duracao_depois) = valores_na_linha(antes, inicio), valores_na_linha(depois, inicio)
+        trechos.append((inicio, pontos[indice + 1] if indice + 1 < len(pontos) else None,
+                        preco_depois - preco_antes, duracao_depois - duracao_antes))
+
+    series = Agendamento.objects.filter(servicos=servico_id).exclude(frequencia="nenhuma").filter(
+        Q(ate__isnull=True) | Q(ate__gt=hoje))
+    if ids is not None:
+        series = series.filter(pk__in=ids)
+    passo = settings.AGENDA["passo_duracao_minutos"]
+    maxima = settings.AGENDA["duracao_maxima_minutos"]
+    pedacos = set(ids or [])
+    for serie in series:
+        atual = serie
+        pedacos.add(serie.pk)
+        for inicio, fim, diferenca_preco, diferenca_duracao in trechos:
+            if not diferenca_preco and not diferenca_duracao:
+                continue
+            pedaco = _pedaco_a_partir(atual, inicio, estado)
+            if pedaco is None:
+                break
+            resto = _pedaco_a_partir(pedaco, fim, estado) if fim and pedaco.frequencia != "nenhuma" else None
+            pedaco.preco = max(Decimal("0.00"), pedaco.preco + diferenca_preco)
+            pedaco.duracao = min(maxima, max(passo, pedaco.duracao + diferenca_duracao))
+            pedaco.save(update_fields=["preco", "duracao"])
+            pedacos.update({pedaco.pk, *([resto.pk] if resto else [])})
+            if resto is None:
+                break
+            atual = resto
+    return pedacos
+
+
+def seguir_programadas(agendamento, base):
+    """Série nova (ou mudada) com valores de `base`: as datas a partir de uma edição programada
+    ficam com os valores dela, como as séries que já estavam marcadas."""
+    if agendamento.frequencia == "nenhuma":
+        return
+    ids = {agendamento.pk}
+    for servico in agendamento.servicos.all():
+        programada = EdicaoProgramada.objects.filter(servico=servico).first()
+        if programada:
+            ids = _reprecificar_series(
+                servico.pk, [(date.min, *valores_do_servico(servico, base))], linha_do_tempo(servico), ids)
+
+
+def atualizar_servico(id, dados, simular=False):
+    """Salva o serviço. Com aPartirDe, o preço e a duração novos ficam programados para esse dia
+    (nome, símbolo e complementar mudam na hora). Os atendimentos avulsos já marcados ficam como estão;
+    nas séries recorrentes, as datas a partir de quando a mudança vale passam a ter os valores novos.
+    Devolve o serviço e os atendimentos que ficaram em conflito (duração maior que o espaço)."""
     servico = Servico.objects.filter(pk=id, removido=False).first() if str(id).isdigit() else None
     if not servico:
         raise Recusado("Esse serviço não existe mais.")
-    for campo, valor in _campos_do_servico(servico.pk, dados).items():
-        setattr(servico, campo, valor)
-    servico.save()
-    return servico
+    campos = _campos_do_servico(servico.pk, dados)
+    a_partir_de = None
+    if dados.get("aPartirDe"):
+        a_partir_de = ler_data(dados.get("aPartirDe"), "Escolha o dia em que os valores novos começam.")
+        if a_partir_de <= timezone.localdate():
+            raise Recusado("Escolha um dia depois de hoje. Para valer já, salve sem programar.")
+        if (a_partir_de - timezone.localdate()).days > 730:
+            raise Recusado("Escolha um dia dentro dos próximos 2 anos.")
+
+    def mudanca():
+        _travar_profissionais(Profissional.objects.values_list("id", flat=True))
+        antes = linha_do_tempo(servico)
+        preco, duracao = campos.pop("preco"), campos.pop("duracao")
+        for campo, valor in campos.items():
+            setattr(servico, campo, valor)
+        if a_partir_de:
+            EdicaoProgramada.objects.update_or_create(
+                servico=servico, defaults={"a_partir_de": a_partir_de, "preco": preco, "duracao": duracao})
+        else:
+            servico.preco, servico.duracao = preco, duracao
+        servico.save()
+        # Edição que não muda nada em relação ao que já vale não precisa ficar guardada.
+        EdicaoProgramada.objects.filter(servico=servico, preco=servico.preco, duracao=servico.duracao).delete()
+        _reprecificar_series(servico.pk, antes, linha_do_tempo(servico))
+
+    conflitos = _com_simulacao(mudanca, simular, encavalados=True)
+    servico = Servico.objects.select_related("programada").get(pk=servico.pk)
+    return servico, conflitos
+
+
+def valores_atuais_nas_series(aplicar=False, ids=None):
+    """Séries recorrentes cujo preço ou duração difere da soma atual dos serviços (comando
+    atualizar_valores_das_series). Com aplicar, as próximas datas passam a ter a soma atual;
+    as que já passaram ficam como estão. Atenção: tempo e valor ajustados à mão também viram a soma."""
+    estado = agenda.carregar_estado()
+    series = (Agendamento.objects.exclude(frequencia="nenhuma").filter(Q(ate__isnull=True) | Q(ate__gt=estado.hoje))
+              .select_related("profissional").prefetch_related("servicos"))
+    if ids:
+        series = series.filter(pk__in=ids)
+    mudancas = []
+    for serie in series:
+        servicos = list(serie.servicos.all())
+        proxima = _primeira_a_partir(serie, estado.hoje, estado)
+        if not servicos or any(servico.removido for servico in servicos) or proxima is None:
+            continue
+        preco, duracao = somar_servicos(servicos, proxima)
+        if (preco, duracao) == (serie.preco, serie.duracao):
+            continue
+        mudancas.append({"id": serie.pk, "cliente": serie.cliente_nome, "profissional": serie.profissional.nome,
+                         "proxima": proxima, "antes": (serie.preco, serie.duracao), "depois": (preco, duracao)})
+        if aplicar:
+            with transaction.atomic():
+                pedaco = _pedaco_a_partir(serie, estado.hoje, estado)
+                pedaco.preco, pedaco.duracao = preco, duracao
+                pedaco.save(update_fields=["preco", "duracao"])
+                seguir_programadas(pedaco, proxima)
+    return mudancas
+
+
+def cancelar_programada(id):
+    """Desiste da edição programada: as séries voltam aos valores de antes nas datas dela."""
+    servico = Servico.objects.filter(pk=id, removido=False).first() if str(id).isdigit() else None
+    if not servico:
+        raise Recusado("Esse serviço não existe mais.")
+
+    def mudanca():
+        _travar_profissionais(Profissional.objects.values_list("id", flat=True))
+        antes = linha_do_tempo(servico)
+        EdicaoProgramada.objects.filter(servico=servico).delete()
+        _reprecificar_series(servico.pk, antes, linha_do_tempo(servico))
+    return _com_simulacao(mudanca, False, encavalados=True)
 
 
 def remover_servico(id):
@@ -557,6 +780,7 @@ def remover_servico(id):
             raise Recusado("Mantenha pelo menos um serviço que não seja complementar.")
         servico.removido = True
         servico.save(update_fields=["removido"])
+        EdicaoProgramada.objects.filter(servico=servico).delete()
 
 
 # Produtos

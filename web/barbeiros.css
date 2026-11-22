@@ -826,7 +826,7 @@ fieldset.campo legend { margin-bottom: 8px; padding: 0; }
 
 /* Listas de registros (ausências, bloqueios, serviços, produtos) */
 
-.registros { display: grid; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
+.registros { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
 .registros:empty { display: none; }
 
 .registro {
@@ -842,6 +842,22 @@ fieldset.campo legend { margin-bottom: 8px; padding: 0; }
 .registro__texto strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .registro__texto span { color: var(--cor-texto-suave); font-size: 14px; }
 .registro .botao { flex: none; }
+/* Edição programada do serviço: uma linha inteira embaixo do cartão. */
+.registro:has(.registro__programada) { flex-wrap: wrap; }
+.registro__programada {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--cor-linha);
+  color: var(--cor-destaque);
+  font-size: 14px;
+  font-weight: 700;
+}
+.programar { display: grid; gap: 12px; }
 
 .registros--cartoes .registro { background: var(--cor-superficie); box-shadow: var(--sombra-1); }
 

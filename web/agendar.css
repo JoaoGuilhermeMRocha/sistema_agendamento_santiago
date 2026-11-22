@@ -185,6 +185,7 @@
 .servico__nome { grid-area: nome; font-size: 17px; font-weight: 700; }
 .servico__info { grid-area: info; color: var(--cor-texto-suave); font-size: 14px; }
 .servico__preco { grid-area: preco; font-size: 17px; }
+.servico__programada { display: block; margin-top: 2px; font-size: 13px; }
 
 .servico[aria-pressed="true"] {
   border-color: var(--cor-destaque);
