@@ -3,7 +3,7 @@ import {
   FREQUENCIAS, atendimentosDoDia, conflitoDoAtendimento, daChave, dataDaOcorrencia, datasDaSerie, datasIndisponiveis,
   descreverMensal, indiceDaOcorrencia,
   descreverRepeticao, diaFechado, expedienteDoDia, formatarData, formatarMoeda, hoje, horaTexto, horariosLivres,
-  inicioDaRecorrencia, inicioDaSemana, minutos, motivoIndisponivel, paraChave, profissionalPorId, servicoPorId,
+  inicioDaRecorrencia, inicioDaSemana, minutos, motivoIndisponivel, naPausa, paraChave, profissionalPorId, servicoPorId,
   servicosAtivos, somarDias, somarServicos, temServicoComum
 } from "./agenda.js";
 import {
@@ -147,7 +147,6 @@ const CELULAR = matchMedia("(max-width: 899px)");
 const visaoDiaria = () => CELULAR.matches;
 const ROTULOS_INDISPONIVEL = {
   "Dia de folga do profissional": "Folga",
-  "Na pausa do profissional": "Pausa",
   "Profissional ausente": "Ausente"
 };
 
@@ -385,7 +384,7 @@ function faixaDoQuadro(colunas) {
   return { inicio: Math.floor(inicio / 60) * 60, fim: Math.ceil(fim / 60) * 60 };
 }
 
-// Trechos em que ninguém da coluna atende: fora do expediente, pausa, folga, ausência ou bloqueio.
+// Trechos em que ninguém da coluna atende: fora do expediente, folga, ausência ou bloqueio.
 function trechosIndisponiveis(coluna, faixa, comRotulo = true) {
   const passo = config.agenda.intervaloMinutos;
   const trechos = [];
@@ -397,6 +396,21 @@ function trechosIndisponiveis(coluna, faixa, comRotulo = true) {
     const anterior = trechos.at(-1);
     if (anterior && anterior.fim === inicio && anterior.rotulo === rotulo) anterior.fim += passo;
     else trechos.push({ inicio, fim: inicio + passo, rotulo });
+  }
+  return trechos;
+}
+
+// A pausa fecha só o site: no quadro ela aparece marcada, mas continua aceitando o toque para marcar.
+function trechosDaPausa(coluna, faixa) {
+  if (coluna.ids.length !== 1) return [];
+  const passo = config.agenda.intervaloMinutos;
+  const expediente = expedienteDoDia(estado, coluna.ids[0], coluna.data);
+  const trechos = [];
+  for (let inicio = faixa.inicio; inicio < faixa.fim; inicio += passo) {
+    if (!naPausa(expediente, inicio, inicio + passo)) continue;
+    const anterior = trechos.at(-1);
+    if (anterior && anterior.fim === inicio) anterior.fim += passo;
+    else trechos.push({ inicio, fim: inicio + passo });
   }
   return trechos;
 }
@@ -510,6 +524,11 @@ function colunaDoQuadro(coluna, faixa, fechada) {
       `${atendimentos.length === 1 ? "atendimento" : "atendimentos"}. ${matchMedia("(hover: hover)").matches ? "Clique" : "Toque"} para abrir` : null,
     style: `--minutos: ${faixa.fim - faixa.inicio}`
   },
+  !recolhida && trechosDaPausa(coluna, faixa).map(trecho => el("div", {
+    class: "quadro__pausa",
+    title: "Pausa: o site não oferece esse horário, mas pelo painel dá para marcar",
+    style: `--inicio: ${trecho.inicio - faixa.inicio}; --duracao: ${trecho.fim - trecho.inicio}`
+  }, el("span", {}, "Pausa · só painel"))),
   trechosIndisponiveis(coluna, faixa, !recolhida).map(trecho => el("div", {
     class: "quadro__fechado",
     style: `--inicio: ${trecho.inicio - faixa.inicio}; --duracao: ${trecho.fim - trecho.inicio}`

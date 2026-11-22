@@ -249,16 +249,20 @@ def _intervalo_livre(item, inicio, fim):
     return item.hora_inicio is not None and not sobrepoe(inicio, fim, item.hora_inicio, item.hora_fim)
 
 
+def na_pausa(expediente, inicio, fim):
+    """O intervalo pega a pausa do expediente? A pausa só fecha o site: pelo painel, os barbeiros marcam nela."""
+    return bool(expediente) and expediente.pausa_inicio is not None and sobrepoe(inicio, fim, expediente.pausa_inicio, expediente.pausa_fim)
+
+
 def motivo_indisponivel(estado, profissional, data, inicio, duracao):
-    """Por que o profissional não atende nesse intervalo, sem contar outros clientes. None = pode atender."""
+    """Por que o profissional não atende nesse intervalo, sem contar outros clientes. None = pode atender.
+    A pausa não entra: ela vale só para o site (veja na_pausa e o pelo_site de escolher_profissional)."""
     expediente = expediente_do_dia(estado, profissional, data)
     if not expediente:
         return "Dia de folga do profissional"
     fim = inicio + duracao
     if inicio < expediente.inicio or fim > expediente.fim:
         return "Fora do expediente"
-    if expediente.pausa_inicio is not None and sobrepoe(inicio, fim, expediente.pausa_inicio, expediente.pausa_fim):
-        return "Na pausa do profissional"
     for bloqueio in estado.bloqueios:
         if bloqueio.data == data and not _intervalo_livre(bloqueio, inicio, fim):
             return f"Bloqueio: {bloqueio.motivo}"
@@ -339,24 +343,30 @@ def primeiro_livre(estado, profissional, data, duracao):
             candidatos.update(item.inicio + item.duracao for item in atendimentos_do_dia(estado, data)
                               if item.profissional == profissional and na_fila(expediente, item.inicio + item.duracao))
         estado._primeiro[chave] = next(
-            (inicio for inicio in sorted(candidatos) if profissional_livre(estado, profissional, data, inicio, duracao)), None)
+            (inicio for inicio in sorted(candidatos)
+             if not na_pausa(expediente, inicio, inicio + duracao) and profissional_livre(estado, profissional, data, inicio, duracao)),
+            None)
     return estado._primeiro[chave]
 
 
-def escolher_profissional(estado, preferido, datas, inicio, duracao, fila=False):
+def escolher_profissional(estado, preferido, datas, inicio, duracao, pelo_site=False):
     """Com profissional definido, só ele serve. Sem preferência, escolhe entre os livres no
     primeiro dia quem tem menos datas puladas na série e, depois, menos atendimentos nesse dia.
     As outras datas da série não impedem: as que não derem são puladas.
 
-    fila=True (agendamento pelo site): dentro do período sequencial do expediente, o profissional
-    só serve no primeiro horário livre desse período. O painel marca em qualquer horário livre."""
+    pelo_site=True: o horário não pode pegar a pausa e, dentro do período sequencial do expediente,
+    o profissional só serve no primeiro horário livre desse período. O painel marca em qualquer
+    horário livre, inclusive na pausa."""
     if not datas:
         return None
     candidatos = [preferido] if preferido else estado.profissionais
 
     def fora_da_vez(profissional):
-        return (fila and na_fila(expediente_do_dia(estado, profissional, datas[0]), inicio)
-                and primeiro_livre(estado, profissional, datas[0], duracao) != inicio)
+        if not pelo_site:
+            return False
+        expediente = expediente_do_dia(estado, profissional, datas[0])
+        return na_pausa(expediente, inicio, inicio + duracao) or (
+            na_fila(expediente, inicio) and primeiro_livre(estado, profissional, datas[0], duracao) != inicio)
 
     livres = [
         profissional for profissional in candidatos
@@ -370,10 +380,11 @@ def escolher_profissional(estado, preferido, datas, inicio, duracao, fila=False)
         sum(item.profissional == profissional for item in do_dia)))
 
 
-def horarios_livres(estado, data, duracao, profissional=None, fila=False):
+def horarios_livres(estado, data, duracao, profissional=None, pelo_site=False):
     """Horários de início (em minutos) em que dá para marcar: de 15 em 15 minutos e também no fim
     de cada atendimento do dia, para encaixar logo depois de um serviço de 20 min sem deixar buraco.
-    Com fila=True, no período sequencial de cada profissional entra só o primeiro horário livre.
+    Com pelo_site=True, a pausa fica de fora e, no período sequencial de cada profissional, entra só
+    o primeiro horário livre.
     Só o dia conta: numa série, as outras datas que não derem são puladas."""
     if not duracao:
         return []
@@ -385,11 +396,11 @@ def horarios_livres(estado, data, duracao, profissional=None, fila=False):
     ultimo = max(item.fim for item in expedientes)
     candidatos = set(range(primeiro, ultimo - duracao + 1, parametro("intervalo_minutos")))
     candidatos.update(item.inicio + item.duracao for item in atendimentos_do_dia(estado, data) if item.profissional in ids)
-    if fila:
+    if pelo_site:
         candidatos.update(inicio for id in ids if (inicio := primeiro_livre(estado, id, data, duracao)) is not None)
     return [
         inicio for inicio in sorted(candidatos)
-        if escolher_profissional(estado, profissional, [data], inicio, duracao, fila)
+        if escolher_profissional(estado, profissional, [data], inicio, duracao, pelo_site)
     ]
 
 

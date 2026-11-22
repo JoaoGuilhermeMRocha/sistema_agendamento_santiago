@@ -112,7 +112,9 @@ class DisponibilidadeTests(SimpleTestCase):
                          "Dia de folga do profissional")
         self.assertEqual(agenda.motivo_indisponivel(base, "santiago", TERCA, h("08:30"), 30), "Fora do expediente")
         self.assertEqual(agenda.motivo_indisponivel(base, "santiago", TERCA, h("17:45"), 30), "Fora do expediente")
-        self.assertEqual(agenda.motivo_indisponivel(base, "santiago", TERCA, h("11:45"), 30), "Na pausa do profissional")
+        # A pausa fecha só o site (na_pausa): para o painel, o horário está livre.
+        self.assertIsNone(agenda.motivo_indisponivel(base, "santiago", TERCA, h("11:45"), 30))
+        self.assertTrue(agenda.na_pausa(agenda.expediente_do_dia(base, "santiago", TERCA), h("11:45"), h("12:15")))
         self.assertIsNone(agenda.motivo_indisponivel(base, "santiago", TERCA, h("17:30"), 30))
 
     def test_bloqueio_de_dia_inteiro_e_parcial(self):
@@ -171,12 +173,23 @@ class EscolhaDeProfissionalTests(SimpleTestCase):
 
 class HorariosLivresTests(SimpleTestCase):
     def test_horarios_respeitam_pausa_e_fim_do_expediente(self):
-        horarios = agenda.horarios_livres(estado(), TERCA, 60, profissional="santiago")
+        horarios = agenda.horarios_livres(estado(), TERCA, 60, profissional="santiago", pelo_site=True)
         self.assertEqual(horarios[0], h("09:00"))
         self.assertIn(h("11:00"), horarios)
         self.assertNotIn(h("11:15"), horarios)  # 11h15 + 1h invade a pausa
         self.assertNotIn(h("12:30"), horarios)
         self.assertEqual(horarios[-1], h("17:00"))  # o último que termina até as 18h
+
+    def test_pausa_fecha_so_o_site(self):
+        painel = agenda.horarios_livres(estado(), TERCA, 30, profissional="santiago")
+        self.assertIn(h("12:00"), painel)
+        self.assertIn(h("11:45"), painel)
+        site = agenda.horarios_livres(estado(), TERCA, 30, profissional="santiago", pelo_site=True)
+        self.assertNotIn(h("12:00"), site)
+        self.assertNotIn(h("11:45"), site)  # 11h45 + 30 min pega a pausa
+        self.assertIn(h("13:00"), site)
+        self.assertIsNone(agenda.escolher_profissional(estado(), "santiago", [TERCA], h("12:00"), 30, pelo_site=True))
+        self.assertEqual(agenda.escolher_profissional(estado(), "santiago", [TERCA], h("12:00"), 30), "santiago")
 
     def test_horario_some_so_quando_todos_estao_ocupados(self):
         um = estado(atendimentos=[atendimento(profissional="santiago", inicio="10:00")])
@@ -212,15 +225,15 @@ class FilaTests(SimpleTestCase):
 
     def test_so_o_primeiro_livre_do_periodo_sequencial(self):
         base = com_fila(estado(atendimentos=[atendimento(inicio="09:00", duracao=20)]))
-        self.assertEqual(agenda.horarios_livres(base, TERCA, 30, profissional="santiago", fila=True), [h("09:20")])
+        self.assertEqual(agenda.horarios_livres(base, TERCA, 30, profissional="santiago", pelo_site=True), [h("09:20")])
         # O painel continua vendo todos.
         self.assertGreater(len(agenda.horarios_livres(base, TERCA, 30, profissional="santiago")), 1)
         # Quem não tem período sequencial não muda.
-        self.assertGreater(len(agenda.horarios_livres(base, TERCA, 30, profissional="damigo", fila=True)), 1)
+        self.assertGreater(len(agenda.horarios_livres(base, TERCA, 30, profissional="damigo", pelo_site=True)), 1)
 
     def test_fora_do_periodo_os_horarios_sao_livres(self):
         base = com_fila(estado(), inicio="13:00", fim="18:00")
-        horarios = agenda.horarios_livres(base, TERCA, 30, profissional="santiago", fila=True)
+        horarios = agenda.horarios_livres(base, TERCA, 30, profissional="santiago", pelo_site=True)
         self.assertEqual(horarios[0], h("09:00"))
         self.assertIn(h("11:30"), horarios)
         self.assertEqual([inicio for inicio in horarios if inicio >= h("13:00")], [h("13:00")])
@@ -235,16 +248,22 @@ class FilaTests(SimpleTestCase):
         base.expedientes["santiago"][1] = Expediente(h("09:00"), h("18:00"), fila_inicio=h("09:00"), fila_fim=h("18:00"))
         self.assertEqual(agenda.primeiro_livre(base, "santiago", AGORA.date(), 30), h("10:15"))  # segunda, agora 10h
 
+    def test_fila_pula_a_pausa(self):
+        # Manhã cheia até a pausa: o primeiro livre pelo site é depois dela, não às 12h.
+        cheia = [atendimento(id=indice, inicio=f"{9 + indice:02d}:00", duracao=60) for indice in range(3)]
+        base = com_fila(estado(atendimentos=cheia))
+        self.assertEqual(agenda.primeiro_livre(base, "santiago", TERCA, 30), h("13:00"))
+
     def test_sem_periodo_nao_ha_fila(self):
         self.assertIsNone(agenda.primeiro_livre(estado(), "santiago", TERCA, 30))
 
     def test_sem_preferencia_junta_a_fila_com_os_horarios_do_colega(self):
         base = com_fila(estado(atendimentos=[atendimento(profissional="damigo", inicio="09:00", duracao=60)]))
-        horarios = agenda.horarios_livres(base, TERCA, 30, fila=True)
+        horarios = agenda.horarios_livres(base, TERCA, 30, pelo_site=True)
         self.assertEqual(horarios[:3], [h("09:00"), h("10:00"), h("10:15")])  # 9h com Santiago, depois Damigo
-        self.assertEqual(agenda.escolher_profissional(base, None, [TERCA], h("09:00"), 30, fila=True), "santiago")
-        self.assertEqual(agenda.escolher_profissional(base, None, [TERCA], h("10:15"), 30, fila=True), "damigo")
-        self.assertIsNone(agenda.escolher_profissional(base, "santiago", [TERCA], h("10:15"), 30, fila=True))
+        self.assertEqual(agenda.escolher_profissional(base, None, [TERCA], h("09:00"), 30, pelo_site=True), "santiago")
+        self.assertEqual(agenda.escolher_profissional(base, None, [TERCA], h("10:15"), 30, pelo_site=True), "damigo")
+        self.assertIsNone(agenda.escolher_profissional(base, "santiago", [TERCA], h("10:15"), 30, pelo_site=True))
 
 
 class ConflitosTests(SimpleTestCase):

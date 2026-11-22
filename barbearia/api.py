@@ -211,7 +211,7 @@ def _horarios(request, corpo):
             "data": data.isoformat(),
             "fechado": agenda.dia_fechado(estado, data, profissional),
             "horarios": [minutos_texto(inicio)
-                         for inicio in agenda.horarios_livres(estado, data, duracao, profissional, fila=True)],
+                         for inicio in agenda.horarios_livres(estado, data, duracao, profissional, pelo_site=True)],
         })
     return {"dias": dias}
 

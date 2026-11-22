@@ -462,14 +462,34 @@ class PainelTests(ApiTestCase):
     # Tempo e valor do atendimento trocados pelo barbeiro
 
     def test_tempo_e_valor_proprios_ao_marcar(self):
-        # O caso do Santiago: cabelo e barba (60 min) às 11:30 pega a pausa das 12h; com 30 min cabe.
-        status, resposta = self.novo(servicos=[CABELO, BARBA], inicio="11:30")
+        # Encaixe no fim do dia: cabelo e barba (60 min) às 17:30 passa das 18h; com 30 min cabe.
+        status, resposta = self.novo(servicos=[CABELO, BARBA], inicio="17:30")
         self.assertEqual(status, 400)
-        _, resposta = self.novo(servicos=[CABELO, BARBA], inicio="11:30", duracao=30, preco="50.00")
+        _, resposta = self.novo(servicos=[CABELO, BARBA], inicio="17:30", duracao=30, preco="50.00")
         self.assertEqual((resposta["agendamento"]["duracao"], resposta["agendamento"]["preco"]), (30, 50.0))
         # Sem os campos, vale a soma dos serviços.
         _, resposta = self.novo(nome="Bruno", servicos=[CABELO, BARBA], inicio="14:00", duracao=None, preco=None)
         self.assertEqual((resposta["agendamento"]["duracao"], resposta["agendamento"]["preco"]), (60, 55.0))
+
+    def test_painel_marca_na_pausa_e_o_site_nao(self):
+        # Pedido do Santiago: a pausa fica fechada para o cliente, mas os barbeiros encaixam alguém nela.
+        status, resposta = self.agendar(profissionalId="santiago", inicio="12:00")
+        self.assertEqual((status, resposta["erro"]), (400, "Esse horário não está mais livre. Escolha outro."))
+        status, resposta = self.agendar(profissionalId=None, inicio="12:30")
+        self.assertEqual(status, 400)  # o Damigo também está na pausa
+        status, resposta = self.novo(inicio="12:00", repeticao={"frequencia": "semanal", "vezes": 3})
+        self.assertEqual(status, 200)
+        self.assertEqual(resposta["puladas"], [])  # a pausa não faz pular datas da série
+        id = resposta["agendamento"]["id"]
+        _, estado = self.chamar("get", "/api/painel/estado")
+        self.assertIn(id, [item["id"] for item in estado["agendamentos"]])
+        # Reagendar para a pausa também vale pelo painel.
+        _, outro = self.novo(nome="Bruno", inicio="10:00")
+        status, _ = self.reagendar(outro["agendamento"]["id"], proxima(2), proxima(2), inicio="12:30")
+        self.assertEqual(status, 200)
+        # E o horário ocupado na pausa não fica livre para mais ninguém.
+        status, _ = self.novo(nome="Carla", inicio="12:15")
+        self.assertEqual(status, 400)
 
     def test_tempo_e_valor_invalidos(self):
         _, resposta = self.novo(duracao=7)
