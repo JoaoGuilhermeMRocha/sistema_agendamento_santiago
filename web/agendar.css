@@ -46,47 +46,24 @@
   fill: var(--cor-fundo);
 }
 
-/* A largura acompanha o nome, para as réguas e a faixa ficarem centradas com ele. */
+/* O logo é uma imagem (--imagem-logo no tema.css); o nome fica no texto só para leitores de tela e buscadores. */
 .logo {
-  display: grid;
-  justify-items: center;
-  min-width: min(100%, 300px);
-  max-width: 100%;
+  position: relative;
+  width: min(100%, var(--logo-largura));
+  aspect-ratio: var(--logo-proporcao);
+  background: var(--imagem-logo) center / contain no-repeat;
+  filter: drop-shadow(0 4px 14px rgb(0 0 0 / .55));
   animation: surge .8s var(--mola) both;
 }
 
-.logo__emblema {
-  width: 66px;
-  height: 66px;
-  background: var(--imagem-emblema) center / contain no-repeat;
-  filter: drop-shadow(0 4px 12px rgb(0 0 0 / .5));
+.logo__texto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
-
-.logo .arabescos::before, .logo .arabescos::after { width: 76px; height: 24px; }
-
-.logo__regua {
-  width: 100%;
-  height: 4px;
-  margin: 10px 0;
-  border: 0;
-  border-top: 2px solid var(--cor-texto);
-  border-bottom: 1px solid var(--cor-texto);
-  opacity: .9;
-}
-
-.logo__nome {
-  font-size: clamp(44px, 14.5vw, 92px);
-  text-shadow: 0 3px 0 rgb(0 0 0 / .45);
-}
-
-.logo__complemento {
-  margin-top: 4px;
-  color: var(--cor-destaque-forte);
-  font-size: clamp(20px, 6vw, 30px);
-  letter-spacing: .08em;
-}
-
-.logo__selo { margin-top: -2px; }
 
 .capa__slogan {
   margin-top: 18px;

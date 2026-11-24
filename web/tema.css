@@ -66,7 +66,11 @@
   /* Imagens do salão e ornamentos. */
   --imagem-capa: url("/imagens/capa.jpg");
   --imagem-loja: url("/imagens/loja.jpg");
-  --imagem-emblema: url("/imagens/emblema.svg");
+  --imagem-emblema: url("/imagens/emblema.webp");
+  /* Logo completo da capa do /agendar: proporção da imagem (largura / altura) e largura máxima. */
+  --imagem-logo: url("/imagens/logo.webp");
+  --logo-proporcao: 840 / 653;
+  --logo-largura: 400px;
   --imagem-arabesco: url("/imagens/arabesco.svg");
   /* Piso quadriculado do salão. */
   --cor-xadrez-a: #b9a27b;

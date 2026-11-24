@@ -8,8 +8,6 @@ export const config = {
   nome: "Santiago Barbearia",
   nomeCurto: "Santiago",
   complemento: "Barbearia",
-  // Texto da faixa do logo (vazio esconde a faixa).
-  selo: "Since 2017",
   slogan: "Você sempre pronto!",
   chamada: "Marque já o seu horário",
   endereco: "Rua Ideal Perez, 631 · Arapoti, PR",
