@@ -37,9 +37,9 @@ Os arquivos do front abaixo ficam em `web/`.
 
 | Arquivo | Papel |
 | --- | --- |
-| `config.js` | **Textos e contatos do cliente**: nome, selo ("Since 2017"), slogan, endereço, link do Google Maps, WhatsApp, Instagram, a foto provisória de cada profissional (vale enquanto não houver uma enviada; nome e descrição vêm do servidor, que substitui `config.profissionais` ao carregar) e os parâmetros da agenda (os mesmos de `AGENDA` no `settings.py`) |
+| `config.js` | **Textos e contatos do cliente**: nome, slogan, endereço, link do Google Maps, WhatsApp, Instagram, a foto provisória de cada profissional (vale enquanto não houver uma enviada; nome e descrição vêm do servidor, que substitui `config.profissionais` ao carregar) e os parâmetros da agenda (os mesmos de `AGENDA` no `settings.py`) |
 | `tema.css` | **Identidade visual por cliente**: fontes, cores (tokens `--cor-*`, incluindo a cor de cada símbolo de serviço), imagens (`--imagem-*`) e cores do xadrez |
-| `imagens/` | Imagens do cliente: `capa.jpg` (capa do agendamento), `loja.jpg` (topo da loja), `emblema.svg` (logo redondo, usado também como favicon), `arabesco.svg` (ornamento) e o retrato de cada profissional (hoje `santiago.svg` e `damigo.svg`, silhuetas provisórias até chegarem as fotos) |
+| `imagens/` | Imagens do cliente: `capa.jpg` (capa do agendamento), `loja.jpg` (topo da loja), `logo.webp` (logo completo, na capa do `/agendar`; o nome vai num `<h1>` só para leitores de tela), `emblema.webp` (o selo redondo do logo, no topo e no login do painel), `arabesco.svg` (ornamento) e o retrato de cada profissional (hoje `santiago.svg` e `damigo.svg`, silhuetas provisórias até chegarem as fotos) |
 | `agenda.js` | Regras de agenda, em **funções puras**: datas, recorrência, disponibilidade, escolha de profissional e conflitos |
 | `dados.js` | **Camada de dados**: as chamadas à API (`fetch` com o cabeçalho de CSRF). Toda função devolve uma Promise de `{ ok: true, ... }` ou `{ ok: false, erro, status }` e nunca lança erro (sem internet também vira `{ ok: false }`). `aoMudar(buscar, callback)` confere a cada 30 s e quando a aba volta a aparecer |
 | `ui.js` | Peças de interface compartilhadas: `el()`, ícones SVG, `preencherMarca()`, máscara de telefone, links de WhatsApp e Google Maps, aviso flutuante e confirmação com dois toques |
@@ -72,7 +72,7 @@ As páginas preenchem nome, endereço e contatos a partir do `config.js` (`data-
 
 1. Editar `config.js`: textos, contatos e a foto provisória de cada profissional. Trocar o `slug`.
 2. Editar `tema.css`: fontes, cores e caminhos das imagens.
-3. Trocar os arquivos de `imagens/` e o `favicon.svg`.
+3. Trocar os arquivos de `imagens/`, o `favicon.png` (96px) e o `apple-touch-icon.png` (180px). Mudou a proporção do `logo.webp`? Ajuste `--logo-proporcao` no `tema.css`. O logo da Santiago saiu do PDF do Illustrator dela (vetor → PNG/WebP), em 840px de largura.
 4. Ajustar o `<meta name="theme-color">` dos três HTML para a cor de fundo do tema.
 5. Criar `clientes/<slug>/dados_iniciais.json` com profissionais, expedientes, serviços e produtos.
 
