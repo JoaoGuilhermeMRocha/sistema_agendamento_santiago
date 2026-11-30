@@ -2,7 +2,7 @@ import { config } from "./config.js";
 import {
   FREQUENCIAS, atendimentosDoDia, conflitoDoAtendimento, daChave, dataDaOcorrencia, datasDaSerie, datasIndisponiveis,
   descreverMensal, indiceDaOcorrencia,
-  descreverRepeticao, diaFechado, expedienteDoDia, formatarData, formatarMoeda, hoje, horaTexto, horariosLivres,
+  descreverRepeticao, diaFechado, escolherProfissional, expedienteDoDia, formatarData, formatarMoeda, hoje, horaTexto, horariosLivres,
   inicioDaRecorrencia, inicioDaSemana, minutos, motivoIndisponivel, naPausa, paraChave, profissionalPorId, servicoPorId,
   servicosAtivos, somarDias, somarServicos, temServicoComum
 } from "./agenda.js";
@@ -665,6 +665,8 @@ function horarioLivreNoPonto(evento) {
   const inicio = Number(coluna.parentElement.dataset.inicio) + Math.floor(evento.offsetY / pxPorMinuto() / passo) * passo;
   const data = coluna.dataset.dia;
   if (data < hoje() || (data === hoje() && inicio <= agoraEmMinutos())) return null;
+  // Atendimentos lado a lado não cobrem a coluna inteira: o vão ao lado deles não é horário livre.
+  if (!escolherProfissional(estado, coluna.dataset.profissionalId || null, [data], inicio, 1)) return null;
   return { coluna, data, inicio };
 }
 
@@ -1245,8 +1247,12 @@ function atualizarHorariosNovo() {
   const quantidadeValida = repeticao.frequencia === "nenhuma" || repeticao.vezes == null || repeticao.vezes >= 2;
   const horarios = data && duracao && quantidadeValida
     ? horariosLivres(estado, { data, duracao, profissionalId }) : [];
+  // Se o horário tocado não comporta o tempo dos serviços, fica o livre mais próximo depois dele (ou antes),
+  // e não o primeiro do dia.
+  const escolhido = horarios.includes(anterior) || !horarioDesejado ? anterior
+    : horarios.find(horario => horario >= horarioDesejado) ?? horarios.at(-1);
   $("#novoHorario").replaceChildren(...(horarios.length
-    ? horarios.map(horario => el("option", { value: horario, selected: horario === anterior }, horario))
+    ? horarios.map(horario => el("option", { value: horario, selected: horario === escolhido }, horario))
     : [el("option", { value: "" }, duracao ? "Nenhum horário livre neste dia" : "Escolha um serviço")]));
   $("#novoHorario").disabled = !horarios.length;
   atualizarQuandoNovo();
@@ -1286,7 +1292,8 @@ function atualizarQuandoNovo() {
     : "";
 }
 
-$("#novoHorario").addEventListener("change", () => { horarioDesejado = null; });
+// Tem que ser já no "input": ele chega ao formulário (que redesenha os horários) antes do "change".
+for (const tipo of ["input", "change"]) $("#novoHorario").addEventListener(tipo, () => { horarioDesejado = null; });
 formNovo.addEventListener("input", atualizarHorariosNovo);
 formNovo.addEventListener("change", atualizarHorariosNovo);
 
