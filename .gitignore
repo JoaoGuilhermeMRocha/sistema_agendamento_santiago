@@ -4,3 +4,4 @@ __pycache__/
 .env
 midia/
 static/
+video
