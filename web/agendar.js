@@ -465,6 +465,7 @@ $("#agendar").addEventListener("submit", async evento => {
     await atualizarAgenda();
     return;
   }
+  guardarConfirmacao(resultado.agendamento);
   mostrarConfirmacao(resultado.agendamento);
 });
 
@@ -474,7 +475,31 @@ for (const campo of [campos.nome, campos.telefone]) {
   });
 }
 
-function mostrarConfirmacao(agendamento) {
+// Ao voltar do WhatsApp o navegador costuma recarregar a página: sem isto, o cliente veria o
+// formulário vazio e poderia achar que não marcou. Fica só nesta aba (sessionStorage).
+const CHAVE_DA_CONFIRMACAO = "confirmacao";
+const VALIDADE_DA_CONFIRMACAO = 2 * 60 * 60 * 1000;
+
+function guardarConfirmacao(agendamento) {
+  try {
+    sessionStorage.setItem(CHAVE_DA_CONFIRMACAO, JSON.stringify({ agendamento, em: Date.now() }));
+  } catch { /* navegação privada sem armazenamento: só não restaura */ }
+}
+
+function confirmacaoGuardada() {
+  try {
+    const guardada = JSON.parse(sessionStorage.getItem(CHAVE_DA_CONFIRMACAO));
+    if (guardada && Date.now() - guardada.em < VALIDADE_DA_CONFIRMACAO) return guardada.agendamento;
+  } catch { /* ignora o que estiver estragado */ }
+  esquecerConfirmacao();
+  return null;
+}
+
+function esquecerConfirmacao() {
+  try { sessionStorage.removeItem(CHAVE_DA_CONFIRMACAO); } catch { /* idem */ }
+}
+
+function mostrarConfirmacao(agendamento, { irParaOWhatsApp = true } = {}) {
   const { nomes } = somarServicos(estado, agendamento.servicos);
   const { duracao } = agendamento;
   const pessoa = profissionalPorId(agendamento.profissionalId);
@@ -506,7 +531,13 @@ function mostrarConfirmacao(agendamento) {
     const link = linkWhatsApp(config.whatsapp, mensagemDeConfirmacao(agendamento, nomes, profissional));
     $("#falarBarbearia").href = link;
     $("#falarBarbearia").hidden = false;
-    mostrarLembrete(link);
+    if (irParaOWhatsApp) {
+      mostrarLembrete(link);
+      // Leva o cliente direto ao WhatsApp com a mensagem pronta (pedido da barbearia).
+      // Na mesma aba, porque abrir outra depois da resposta do servidor cai no bloqueio de popup;
+      // o atraso curto deixa a tela de confirmação aparecer antes.
+      setTimeout(() => window.location.assign(link), ATRASO_PARA_O_WHATSAPP);
+    }
   }
 
   $("#areaAgendamento").hidden = true;
@@ -519,6 +550,7 @@ function mostrarConfirmacao(agendamento) {
 /* Lembrete: popup que convida o cliente a confirmar pelo WhatsApp e some sozinho */
 
 const DURACAO_DO_LEMBRETE = 30000;
+const ATRASO_PARA_O_WHATSAPP = 800;
 let temporizadorDoLembrete;
 
 function mensagemDeConfirmacao(agendamento, nomes, profissional) {
@@ -551,6 +583,7 @@ $("#lembreteLink").addEventListener("click", () => setTimeout(fecharLembrete));
 
 $("#novoAgendamento").addEventListener("click", async () => {
   fecharLembrete();
+  esquecerConfirmacao();
   escolha.data = null;
   escolha.horario = null;
   calendario.aberto = false;
@@ -573,6 +606,10 @@ if (estado.ok) {
   desenharServicos();
   desenharProfissionais();
   atualizarAgenda();
+  const confirmado = confirmacaoGuardada();
+  if (confirmado && profissionalPorId(confirmado.profissionalId)) {
+    mostrarConfirmacao(confirmado, { irParaOWhatsApp: false });
+  }
 
   // O painel mudou serviços ou profissionais: redesenha. Os horários são conferidos a cada minuto,
   // porque outros clientes estão marcando ao mesmo tempo.
