@@ -16,7 +16,8 @@ const campos = {
 
 const escolha = {
   servicos: [],
-  profissionalId: null,
+  // undefined = ainda não escolheu; null = "Sem preferência".
+  profissionalId: undefined,
   data: null,
   horario: null
 };
@@ -86,9 +87,9 @@ const retrato = (pessoa, classe = "retrato") => pessoa.foto
   ? el("img", { class: classe, src: pessoa.foto, alt: "", loading: "lazy", decoding: "async" })
   : el("span", { class: `${classe} retrato--inicial`, "aria-hidden": "true" }, pessoa.nome[0]);
 
-// Cartões com foto. "Sem preferência" mostra os retratos de todos, sobrepostos.
+// Cartões com foto, sem nenhum marcado de início. "Sem preferência" vem por último, com os retratos de todos.
 function desenharProfissionais() {
-  const opcoes = [{ id: null, nome: "Sem preferência", descricao: "Quem estiver livre" }, ...config.profissionais];
+  const opcoes = [...config.profissionais, { id: null, nome: "Sem preferência", descricao: "Quem estiver livre" }];
   $("#profissionais").replaceChildren(...opcoes.map(pessoa => el("button", {
     type: "button",
     class: "profissional",
@@ -285,6 +286,10 @@ function desenharHorarios(horarios) {
     area.replaceChildren(el("p", { class: "horarios__aviso" }, "Escolha pelo menos um serviço para ver os horários."));
     return;
   }
+  if (escolha.profissionalId === undefined) {
+    area.replaceChildren(el("p", { class: "horarios__aviso" }, "Escolha com quem você quer marcar para ver os horários."));
+    return;
+  }
   if (!escolha.data) {
     area.replaceChildren(el("p", { class: "horarios__aviso" },
       `Nenhum horário livre nos próximos ${vagas.todos ? diasParaAgendar : diasNaLista} dias. Tente outro profissional.`));
@@ -382,6 +387,7 @@ $("#horarios").addEventListener("click", evento => {
 
 function proximaPendencia() {
   if (!escolha.servicos.length) return { texto: "Escolha um serviço", alvo: "#etapaServicos" };
+  if (escolha.profissionalId === undefined) return { texto: "Escolha o profissional", alvo: "#etapaProfissional" };
   if (!escolha.data || !escolha.horario) return { texto: "Escolha um horário", alvo: "#etapaHorario" };
   return null;
 }
@@ -392,7 +398,7 @@ function desenharResumo() {
 
   $("#resumoServicos").textContent = nomes || "—";
   $("#resumoProfissional").replaceChildren(
-    profissional ? retrato(profissional, "retrato retrato--mini") : "", profissional?.nome || "Sem preferência");
+    profissional ? retrato(profissional, "retrato retrato--mini") : "", profissional?.nome || (escolha.profissionalId === null ? "Sem preferência" : "—"));
   $("#resumoQuando").textContent = escolha.data
     ? `${formatarData(escolha.data, { weekday: "short", day: "2-digit", month: "2-digit" })}${escolha.horario ? ` às ${escolha.horario}` : ""}`
     : "—";
