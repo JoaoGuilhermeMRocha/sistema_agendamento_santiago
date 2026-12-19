@@ -152,7 +152,7 @@ def agendamento_json(agendamento, ver_valor=True):
         "excecoes": [excecao.data.isoformat() for excecao in agendamento.excecoes.all()],
         "ate": agendamento.ate.isoformat() if agendamento.ate else None,
         "origem": agendamento.origem,
-        "criadoEm": agendamento.criado_em.isoformat(),
+        "criadoEm": timezone.localtime(agendamento.criado_em).isoformat(),
     }
 
 

@@ -151,6 +151,16 @@ const ROTULOS_INDISPONIVEL = {
 };
 
 const agoraEmMinutos = () => new Date().getHours() * 60 + new Date().getMinutes();
+const jaPassou = (data, horario) => data < hoje() || (data === hoje() && minutos(horario) <= agoraEmMinutos());
+
+// Opções do seletor de horário. As que já passaram de hoje valem, mas vêm avisadas; sem uma escolha
+// válida, fica marcado o próximo horário, e não o começo do dia.
+function opcoesDeHorario(horarios, data, escolhido) {
+  const marcado = horarios.includes(escolhido) ? escolhido
+    : horarios.find(horario => !jaPassou(data, horario)) ?? horarios.at(-1);
+  return horarios.map(horario => el("option", { value: horario, selected: horario === marcado },
+    jaPassou(data, horario) ? `${horario} · já passou` : horario));
+}
 const semanaEscolhida = () => inicioDaSemana(visao.dia);
 const diasDaSemana = () => Array.from({ length: 7 }, (_, indice) => somarDias(semanaEscolhida(), indice));
 // Contagens, lista e conflitos da faixa de opções são de quem está aberto.
@@ -657,14 +667,13 @@ CELULAR.addEventListener("change", () => {
   desenharAgenda();
 });
 
-// Horário livre sob o ponteiro, em passos da agenda. null = passado, fechado ou ocupado.
+// Horário livre sob o ponteiro, em passos da agenda. null = dia anterior, fechado ou ocupado.
 function horarioLivreNoPonto(evento) {
   const coluna = evento.target.closest(".quadro__coluna");
   if (!coluna || evento.target !== coluna || coluna.classList.contains("quadro__coluna--recolhida")) return null;
   const passo = config.agenda.intervaloMinutos;
   const inicio = Number(coluna.parentElement.dataset.inicio) + Math.floor(evento.offsetY / pxPorMinuto() / passo) * passo;
   const data = coluna.dataset.dia;
-  if (data < hoje() || (data === hoje() && inicio <= agoraEmMinutos())) return null;
   // Atendimentos lado a lado não cobrem a coluna inteira: o vão ao lado deles não é horário livre.
   if (!escolherProfissional(estado, coluna.dataset.profissionalId || null, [data], inicio, 1)) return null;
   return { coluna, data, inicio };
@@ -805,6 +814,10 @@ $("#semanaResumo").addEventListener("click", () => abrirListaSemana(!estaAberto(
 
 /* Detalhe de um atendimento */
 
+// O servidor manda no fuso da barbearia ("2026-12-19T14:32:05-03:00"): lê o texto, sem converter para o do aparelho.
+const quandoFoiConfirmado = criadoEm =>
+  `${formatarData(criadoEm.slice(0, 10), { day: "2-digit", month: "2-digit", year: "numeric" })} às ${criadoEm.slice(11, 16)}`;
+
 function abrirDetalhe(id, data) {
   const agendamento = estado.agendamentos.find(item => item.id === id);
   if (!agendamento) return;
@@ -845,7 +858,8 @@ function abrirDetalhe(id, data) {
         agendamento.preco != null && ["Valor", formatarMoeda(agendamento.preco)],
         ["WhatsApp", agendamento.cliente.telefone ? formatarTelefone(agendamento.cliente.telefone) : "Não informado"],
         ["Repetição", descreverRepeticao(agendamento.repeticao, agendamento.data)],
-        ["Marcado", agendamento.origem === "cliente" ? "Pelo cliente, no site" : "Pelo painel"]
+        ["Marcado", agendamento.origem === "cliente" ? "Pelo cliente, no site" : "Pelo painel"],
+        ["Confirmado", quandoFoiConfirmado(agendamento.criadoEm)]
       ].filter(Boolean).map(([rotulo, valor]) => el("div", {}, el("dt", {}, rotulo), el("dd", {}, valor)))),
     el("div", { class: "detalhe__acoes" },
       agendamento.cliente.telefone
@@ -942,14 +956,18 @@ function painelReagendar(agendamento, data) {
   profissional.value = agendamento.profissionalId;
   dia.value = data >= hoje() ? data : hoje();
 
+  // Enquanto ele não escolhe, sugere o horário de antes; noutro dia, só se ainda não passou.
+  let escolhido = null;
+  horario.addEventListener("change", () => { escolhido = horario.value; });
+
   const escopo = () => area.querySelector('input[name="reEscopo"]:checked')?.value || "dia";
   const atualizar = () => {
     const simulado = estadoSemOcorrencia(agendamento, data, escopo());
-    const anterior = horario.value || agendamento.inicio;
+    const sugerido = dia.value === data || !jaPassou(dia.value, agendamento.inicio) ? agendamento.inicio : null;
     const livres = dia.value
       ? horariosLivres(simulado, { data: dia.value, duracao: agendamento.duracao, profissionalId: profissional.value }) : [];
     horario.replaceChildren(...(livres.length
-      ? livres.map(item => el("option", { value: item, selected: item === anterior }, item))
+      ? opcoesDeHorario(livres, dia.value, escolhido ?? sugerido)
       : [el("option", { value: "" }, "Nenhum horário livre neste dia")]));
     horario.disabled = confirmar.disabled = !livres.length;
 
@@ -1252,7 +1270,7 @@ function atualizarHorariosNovo() {
   const escolhido = horarios.includes(anterior) || !horarioDesejado ? anterior
     : horarios.find(horario => horario >= horarioDesejado) ?? horarios.at(-1);
   $("#novoHorario").replaceChildren(...(horarios.length
-    ? horarios.map(horario => el("option", { value: horario, selected: horario === escolhido }, horario))
+    ? opcoesDeHorario(horarios, data, escolhido)
     : [el("option", { value: "" }, duracao ? "Nenhum horário livre neste dia" : "Escolha um serviço")]));
   $("#novoHorario").disabled = !horarios.length;
   atualizarQuandoNovo();

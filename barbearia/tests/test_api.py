@@ -9,7 +9,8 @@ import os
 import tempfile
 import threading
 from io import BytesIO
-from datetime import timedelta
+from datetime import datetime, time, timedelta
+from unittest import mock
 
 from django.conf import settings
 from django.contrib.auth.models import User
@@ -586,6 +587,40 @@ class PainelTests(ApiTestCase):
             inicio="10:00", duracao=30, preco=30, origem="painel")
         _, resposta = self.ajustar(agendamento.id, ontem, 50, preco=60)
         self.assertEqual((resposta["agendamento"]["duracao"], resposta["agendamento"]["preco"]), (50, 60.0))
+
+    def test_painel_mexe_no_que_ja_passou_de_hoje(self):
+        hoje = timezone.localdate()
+        ontem = hoje - timedelta(days=1)
+        for dia in (hoje, ontem):
+            Expediente.objects.update_or_create(
+                profissional_id="santiago", dia_semana=(dia.weekday() + 1) % 7,
+                defaults={"inicio": time(9), "fim": time(18), "pausa_inicio": None, "pausa_fim": None})
+        agora = timezone.make_aware(datetime.combine(hoje, time(15)))
+        with mock.patch("django.utils.timezone.now", return_value=agora):
+            # O cliente, pelo site, não marca no que passou; o barbeiro marca e reagenda.
+            self.assertEqual(self.agendar(profissionalId="santiago", data=hoje.isoformat())[0], 400)
+            status, resposta = self.novo(data=hoje.isoformat(), inicio="10:00")
+            self.assertEqual(status, 200)
+            id = resposta["agendamento"]["id"]
+            status, resposta = self.reagendar(id, hoje, hoje, inicio="11:15")
+            self.assertEqual((status, resposta["agendamento"]["inicio"]), (200, "11:15"))
+            # Horário ocupado e dia anterior continuam recusados.
+            self.assertEqual(self.novo(nome="Bruno", data=hoje.isoformat(), inicio="11:30")[0], 400)
+            self.assertEqual(self.novo(data=ontem.isoformat(), inicio="10:00")[0], 400)
+            self.assertEqual(self.reagendar(id, hoje, ontem, inicio="10:00")[0], 400)
+
+    def test_data_de_confirmacao_fica_ao_mexer_na_serie(self):
+        terca = proxima(2)
+        _, resposta = self.novo(repeticao={"frequencia": "semanal", "vezes": 4})
+        id = resposta["agendamento"]["id"]
+        confirmado = timezone.make_aware(datetime(2026, 1, 5, 22, 40))  # em UTC já seria dia 6
+        Agendamento.objects.filter(pk=id).update(criado_em=confirmado)
+        segunda = terca + timedelta(days=7)
+        _, um_dia = self.reagendar(id, segunda, segunda + timedelta(days=1))
+        _, serie = self.ajustar(id, terca + timedelta(days=14), 45, escopo="serie")
+        for resposta in (um_dia, serie):
+            self.assertNotEqual(resposta["agendamento"]["id"], id)
+            self.assertEqual(resposta["agendamento"]["criadoEm"][:16], "2026-01-05T22:40")
 
     def test_simular_mudanca_de_expediente_avisa_e_nao_grava(self):
         self.novo(inicio="16:00")

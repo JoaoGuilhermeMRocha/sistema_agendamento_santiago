@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.db import models
 from django.db.models import Q, F
+from django.utils import timezone
 
 
 DIAS_DA_SEMANA = [
@@ -188,7 +189,8 @@ class Agendamento(models.Model):
     # Repetição encerrada: esta data e as seguintes deixam de existir.
     ate = models.DateField("encerrada a partir de", null=True, blank=True)
     origem = models.CharField(max_length=10, choices=Origem.choices, default=Origem.CLIENTE)
-    criado_em = models.DateTimeField(auto_now_add=True)
+    # Quando o cliente foi confirmado. Dividir ou mover uma série cria outro registro, que copia esta data.
+    criado_em = models.DateTimeField(default=timezone.now, editable=False)
 
     class Meta:
         ordering = ["data", "inicio"]

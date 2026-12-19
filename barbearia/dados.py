@@ -7,7 +7,7 @@ nossas páginas) e recusa com uma mensagem para o usuário levantando Recusado.
 import base64
 import binascii
 import re
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from io import BytesIO
 
@@ -264,10 +264,11 @@ def tornar_recorrente(id, repeticao):
 
 
 def _copiar(original, **campos):
-    """Novo agendamento com o cliente, os serviços, o preço, a duração e a origem do original."""
+    """Novo agendamento com o cliente, os serviços, o preço, a duração, a origem e a data de confirmação do original."""
     copia = Agendamento.objects.create(**{
         "cliente_nome": original.cliente_nome, "cliente_telefone": original.cliente_telefone,
-        "duracao": original.duracao, "preco": original.preco, "origem": original.origem, **campos})
+        "duracao": original.duracao, "preco": original.preco, "origem": original.origem,
+        "criado_em": original.criado_em, **campos})
     copia.servicos.set(original.servicos.all())
     return copia
 
@@ -344,7 +345,8 @@ def reagendar(id, *, data, nova_data, inicio, profissional_id, escopo="dia"):
 
         # Confere com a mudança já aplicada; se não der, a transação desfaz tudo.
         estado = agenda.carregar_estado()
-        if not agenda.profissional_livre(estado, profissional.id, nova_data, minuto, alvo.duracao, ignorar_id=alvo.id):
+        if not agenda.profissional_livre(estado, profissional.id, nova_data, minuto, alvo.duracao,
+                                         ignorar_id=alvo.id, hoje_inteiro=True):
             motivo = agenda.motivo_indisponivel(estado, profissional.id, nova_data, minuto, alvo.duracao)
             raise Recusado(f"{profissional.nome} não está livre em {nova_data:%d/%m} às {inicio:%H:%M}"
                            f"{f' ({motivo.lower()})' if motivo else ''}. Escolha outro horário.")
@@ -954,6 +956,7 @@ def carregar_exemplo(agendamentos):
             frequencia=repeticao.get("frequencia", "nenhuma"), vezes=repeticao.get("vezes", 1),
             ate=date.fromisoformat(item["ate"]) if item.get("ate") else None,
             origem=item.get("origem", "cliente"),
+            criado_em=datetime.fromisoformat(item["criadoEm"]) if item.get("criadoEm") else timezone.now(),
         )
         agendamento.servicos.set([servicos[str(id)] for id in item["servicos"] if str(id) in servicos])
         Excecao.objects.bulk_create(

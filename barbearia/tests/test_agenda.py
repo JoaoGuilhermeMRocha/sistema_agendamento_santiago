@@ -146,6 +146,17 @@ class DisponibilidadeTests(SimpleTestCase):
         self.assertFalse(agenda.profissional_livre(base, "santiago", date(2026, 11, 2), h("10:00"), 30))
         self.assertTrue(agenda.profissional_livre(base, "santiago", date(2026, 11, 2), h("10:15"), 30))
 
+    def test_painel_usa_o_que_ja_passou_de_hoje_e_o_site_nao(self):
+        base = estado()
+        base.expedientes["santiago"][1] = Expediente(h("09:00"), h("18:00"))
+        hoje = AGORA.date()
+        self.assertTrue(agenda.profissional_livre(base, "santiago", hoje, h("09:30"), 30, hoje_inteiro=True))
+        self.assertEqual(agenda.horarios_livres(base, hoje, 30, "santiago")[0], h("09:00"))
+        self.assertEqual(agenda.horarios_livres(base, hoje, 30, "santiago", pelo_site=True)[0], h("10:15"))
+        # Dia anterior continua fechado, mesmo no painel.
+        ontem = date(2026, 10, 27)
+        self.assertFalse(agenda.profissional_livre(base, "santiago", ontem, h("09:30"), 30, hoje_inteiro=True))
+
     def test_serie_ocupa_as_proximas_semanas(self):
         serie = atendimento(frequencia="semanal", vezes=None)
         base = estado(atendimentos=[serie])

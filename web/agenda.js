@@ -231,11 +231,12 @@ export function conflitosFuturos(estado) {
   return conflitos;
 }
 
+// No painel, o dia de hoje vale inteiro: o que já passou também dá para marcar, para acertar a agenda
+// no fim do dia. (Pelo site não: quem decide é o servidor.)
 export function profissionalLivre(estado, profissionalId, data, inicio, duracao, ignorarId = null) {
   if (motivoIndisponivel(estado, profissionalId, data, inicio, duracao)) return false;
 
-  const agora = new Date();
-  if (data < hoje() || (data === hoje() && inicio <= agora.getHours() * 60 + agora.getMinutes())) return false;
+  if (data < hoje()) return false;
 
   const fim = inicio + duracao;
   return !estado.agendamentos.some(agendamento =>

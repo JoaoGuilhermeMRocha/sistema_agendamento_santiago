@@ -303,10 +303,12 @@ def encavalados_futuros(estado):
     return encavalados
 
 
-def profissional_livre(estado, profissional, data, inicio, duracao, ignorar_id=None):
+def profissional_livre(estado, profissional, data, inicio, duracao, ignorar_id=None, hoje_inteiro=False):
+    """hoje_inteiro=True (painel): o que já passou de hoje também serve, para o barbeiro acertar a
+    agenda no fim do dia. Dia anterior nunca serve."""
     if motivo_indisponivel(estado, profissional, data, inicio, duracao):
         return False
-    if data < estado.hoje or (data == estado.hoje and inicio <= estado.minuto_atual):
+    if data < estado.hoje or (not hoje_inteiro and data == estado.hoje and inicio <= estado.minuto_atual):
         return False
     fim = inicio + duracao
     return not any(
@@ -356,7 +358,7 @@ def escolher_profissional(estado, preferido, datas, inicio, duracao, pelo_site=F
 
     pelo_site=True: o horário não pode pegar a pausa e, dentro do período sequencial do expediente,
     o profissional só serve no primeiro horário livre desse período. O painel marca em qualquer
-    horário livre, inclusive na pausa."""
+    horário livre, inclusive na pausa e no que já passou de hoje."""
     if not datas:
         return None
     candidatos = [preferido] if preferido else estado.profissionais
@@ -370,7 +372,8 @@ def escolher_profissional(estado, preferido, datas, inicio, duracao, pelo_site=F
 
     livres = [
         profissional for profissional in candidatos
-        if profissional_livre(estado, profissional, datas[0], inicio, duracao) and not fora_da_vez(profissional)
+        if profissional_livre(estado, profissional, datas[0], inicio, duracao, hoje_inteiro=not pelo_site)
+        and not fora_da_vez(profissional)
     ]
     if len(livres) < 2:
         return livres[0] if livres else None
