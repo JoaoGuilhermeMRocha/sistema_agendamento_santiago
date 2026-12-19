@@ -5,3 +5,6 @@ __pycache__/
 midia/
 static/
 video
+# Documentação interna (fica só no computador)
+CLAUDE.md
+PLANO.md
