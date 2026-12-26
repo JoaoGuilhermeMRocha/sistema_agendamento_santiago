@@ -1,8 +1,55 @@
-# Sistema de agendamento para barbearias
+<div align="center">
 
-Agendamento online, vitrine de produtos e painel de gestão para barbearias. O primeiro cliente é a **Santiago Barbearia**, de Arapoti (PR): [santiago.arsystems.com.br](https://santiago.arsystems.com.br).
+# Agenda para barbearias
 
-Cada barbearia recebe uma cópia própria do sistema. As funcionalidades são as mesmas; mudam a identidade visual, os textos e os contatos.
+**O cliente marca sozinho pelo celular. A barbearia vê a semana inteira num painel só.**
+
+Agendamento online, vitrine de produtos e painel de gestão, feitos para barbearias. Primeiro cliente: **Santiago Barbearia**, de Arapoti (PR).
+
+[![Ver no ar](https://img.shields.io/badge/ver_no_ar-santiago.arsystems.com.br-c69434?style=for-the-badge)](https://santiago.arsystems.com.br)
+
+![Python](https://img.shields.io/badge/Python_3.12-3776AB?style=flat-square&logo=python&logoColor=white)
+![Django](https://img.shields.io/badge/Django-092E20?style=flat-square&logo=django&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL_16-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=flat-square&logo=javascript&logoColor=black)
+![LGPD](https://img.shields.io/badge/LGPD-em_dia-2e7d32?style=flat-square)
+
+</div>
+
+<p align="center">
+  <img src=".github/imagens/painel-agenda.jpg" alt="Painel dos barbeiros: semana com os atendimentos de cada dia, por barbeiro, com o total de atendimentos e de valores" width="74%">
+  &nbsp;
+  <img src=".github/imagens/agendar-capa.jpg" alt="Página de agendamento no celular, com o logo da barbearia" width="21%">
+</p>
+
+<p align="center"><sub>Prints com dados de exemplo.</sub></p>
+
+## O que tem
+
+**Para o cliente**
+
+- **Agendar em poucos toques**: escolhe serviços, barbeiro, dia e horário, e o horário fica confirmado na hora.
+- **Confirmou, vai para o WhatsApp** da barbearia com a mensagem pronta, e pode **pôr na agenda do celular** com lembrete 24 h antes.
+- **Vitrine de produtos**, com pergunta direto pelo WhatsApp.
+- **Política de privacidade** clara, com prazo de guarda e como pedir para apagar os dados.
+
+**Para a barbearia**
+
+- **Agenda da semana** por barbeiro, que cabe inteira na tela, com folgas, pausas e atendimentos recorrentes (semanal, quinzenal, mensal ou sem data para terminar).
+- **Gestão completa**: expedientes, horário por ordem de chegada, serviços, preços (com mudança programada para uma data), produtos e fotos.
+- **Relatórios** no estilo BI: faturamento, ticket médio, ocupação, gráficos à escolha, CSV para o Excel e versão para imprimir em PDF.
+- **Login por barbeiro**: cada um vê só o valor dos próprios atendimentos.
+
+**Por baixo**
+
+- **Quem decide é o servidor**: as regras da agenda ficam no Python e o banco tem travas contra reserva dupla.
+- **LGPD**: dados de quem não volta há 2 anos são anonimizados automaticamente.
+- **Proteção de login**: 5 senhas erradas seguidas bloqueiam o usuário por 15 minutos.
+- **Backup diário**, na VPS e fora dela.
+
+## Uma cópia por barbearia
+
+Cada barbearia recebe uma cópia própria do sistema. As funcionalidades são as mesmas; mudam só a identidade visual, os textos e os contatos, que ficam em `web/config.js`, `web/tema.css` e `clientes/<slug>/`.
 
 | Página | Para quem | O que faz |
 | --- | --- | --- |
@@ -12,13 +59,14 @@ Cada barbearia recebe uma cópia própria do sistema. As funcionalidades são as
 | `/barbeiros` | Barbeiros, com login | Agenda, horários, serviços, produtos e relatórios |
 | `/admin/` | Administrador | Admin do Django: barbeiros, logins e pedidos da LGPD |
 
-**Tecnologia:** Python 3.12, Django e PostgreSQL 16 no backend; HTML, CSS e JavaScript puro no front, sem build.
-
 ## Rodar no computador
 
 Precisa do [uv](https://docs.astral.sh/uv/) (ele instala o Python e as dependências) e do Podman (com Docker, os comandos são os mesmos).
 
-### Primeira vez
+<details>
+<summary><b>Primeira vez</b></summary>
+
+<br>
 
 1. Crie o banco, com os mesmos dados do `.env.exemplo`:
 
@@ -53,7 +101,12 @@ Precisa do [uv](https://docs.astral.sh/uv/) (ele instala o Python e as dependên
 
 O superusuário entra no `/barbeiros` e vê tudo. Para testar como barbeiro, crie um usuário no `/admin/` e ligue-o ao cadastro em **Profissionais**.
 
-### No dia a dia
+</details>
+
+<details>
+<summary><b>No dia a dia</b></summary>
+
+<br>
 
 ```bash
 podman start agenda-postgres
@@ -63,7 +116,12 @@ uv run python manage.py runserver
 
 Com `DJANGO_DEBUG=1`, o rodapé do painel tem "Gerar dados de exemplo", que **troca todos os atendimentos** por uma base de teste.
 
-## Testes
+</details>
+
+<details>
+<summary><b>Testes</b></summary>
+
+<br>
 
 ```bash
 uv run python manage.py test barbearia
@@ -71,7 +129,12 @@ uv run python manage.py test barbearia
 
 Precisa do Postgres ligado. Os testes usam um banco próprio e não mexem nos seus dados.
 
-## Pastas
+</details>
+
+<details>
+<summary><b>Pastas</b></summary>
+
+<br>
 
 | Pasta | O que tem |
 | --- | --- |
@@ -81,7 +144,12 @@ Precisa do Postgres ligado. Os testes usam um banco próprio e não mexem nos se
 | `clientes/` | Dados iniciais de cada barbearia |
 | `deploy/` | Scripts e serviços da VPS |
 
-## Barbearia nova e deploy
+</details>
+
+<details>
+<summary><b>Barbearia nova e deploy</b></summary>
+
+<br>
 
 Para uma barbearia nova:
 
@@ -97,3 +165,15 @@ Na VPS, depois do push:
 sudo /srv/arsystems/deploy/atualizar.sh <slug>                # atualiza (faz backup antes)
 sudo /srv/arsystems/deploy/novo_cliente.sh <slug> <domínio>   # põe uma barbearia nova no ar
 ```
+
+</details>
+
+## Licença
+
+Em definição. A marca, o logo e as imagens da Santiago Barbearia pertencem a ela.
+
+---
+
+<div align="center">
+<sub>Feito por <a href="https://arsystems.com.br"><b>A.R Systems</b></a> · quer um desses para a sua barbearia? <a href="https://arsystems.com.br">Fale comigo</a></sub>
+</div>
